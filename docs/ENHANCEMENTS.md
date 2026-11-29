@@ -355,6 +355,29 @@ Read the default branch's `plugin.json` with `git show origin/<default>:.claude-
 
 ---
 
+<a id="enh-46"></a>
+
+## ENH-46 — Compare Astra, Sol, Neon and Carbon as external reviewers
+
+**Priority:** Medium · **Effort:** ~1 day
+**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `The default reviewers are Sol and Neon` · **Regression Net:** `skills/external-review/tests/codex-ladder.bats`
+
+### What It Is
+
+Run the four models on the same material and compare what each finds: how many findings, how many survive verification, how many are Rare or Unusual Input, and how much the models overlap. Then decide whether Sol and Neon stay the defaults. Test a second variable on the same material: the full rubric against a prompt scoped to functional regressions, security flaws and edge-case logic errors.
+
+### Why It Matters
+
+Sol and Neon became the defaults on 2026-11-29 because Astra's and Carbon's usage runs out, not because they review as well. The PR review records so far show Astra with 268 findings of its own: 49% Rare, and 2 rejected. Neon has 75 of its own: 55% Rare, and 6 rejected. The two agree on 61 more. Sol has no phase-review data. A scoped prompt may cut the noise, but it may also drop the doc-drift findings that often hold up here.
+
+### Notes For The Work
+
+Use one finished phase diff with a known set of confirmed findings, so recall can be measured as well as noise. Run each model at `high` effort, with the same prompt and chunks, and grade the findings blind to the model. Count by the triage fields, Path and Likelihood, since those decide whether a finding blocks. The re-rating and triage of every repo after the switch to account plugins is a first trial of Sol.
+
+**Source:** the user — after the plugins-from-account phase, 2026-11-29.
+
+---
+
 <a id="enh-39"></a>
 
 ## ENH-39 — Make the tests pass 3 found weak fail for their named reason

@@ -27,9 +27,17 @@ json.dump({"models": models}, open(sys.argv[1], "w"))
 PY
 }
 
-@test "today's cache gives 6.2-astra, 6-astra, 6.2-sol at high" {
-  # Fails if the cache's priority field, OpenAI's default pick, decides the order.
+@test "today's cache gives 6.2-sol, 6.1-sol, 6-sol at high: Astra is left out" {
+  # Fails if Astra, which runs only when the user asks for it, is in the default ladder.
   run python3 "$LADDER" "$FIXTURE"
+  [ "$status" -eq 0 ] || false
+  [ "$output" = "gpt-6.2-sol:high gpt-6.1-sol:high gpt-6-sol:high" ]
+}
+
+@test "with --strongest, today's cache gives 6.2-astra, 6-astra, 6.2-sol at high" {
+  # Fails if --strongest does not put Astra first, or if the cache's priority field,
+  # OpenAI's default pick, decides the order.
+  run python3 "$LADDER" "$FIXTURE" --strongest
   [ "$status" -eq 0 ] || false
   [ "$output" = "gpt-6.2-astra:high gpt-6-astra:high gpt-6.2-sol:high" ]
 }
@@ -51,7 +59,7 @@ PY
 @test "family comes before version" {
   # Fails if a newer version of a weaker family outranks an older version of a stronger one.
   cache gpt-7-sol:1 gpt-6.2-astra:2
-  run python3 "$LADDER" "$TEST_TMP/cache.json"
+  run python3 "$LADDER" "$TEST_TMP/cache.json" --strongest
   [ "$output" = "gpt-6.2-astra:high gpt-7-sol:high" ] || false
   # Within a family, the newest version first.
   cache gpt-6-sol:1 gpt-6.2-sol:2
@@ -166,7 +174,7 @@ PY
 @test "the model class comes first, then its effort" {
   # Fails if effort outranks family among models that run at high.
   cache gpt-7-sol:1:list:high gpt-7-astra:2:list:high
-  run python3 "$LADDER" "$TEST_TMP/cache.json"
+  run python3 "$LADDER" "$TEST_TMP/cache.json" --strongest
   [ "$output" = "gpt-7-astra:high gpt-7-sol:high" ]
 }
 
