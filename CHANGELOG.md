@@ -14,11 +14,11 @@ here — the plugin manifest's version is the only record of them.
 
 ### Changed
 
-- **Known issues below the filing bar are filed in groups.** `external-review` defines the
-  bar: a known issue that does not block is above it when its Severity is Medium or higher and
-  its Likelihood is Likely or Almost Always. One above the bar is filed as its own entry. One
-  below the bar joins a grouped entry for its unit and kind of defect, or starts one. The
-  `KNOWN_ISSUES` template gives the grouped entry's shape. The reviewers still return one finding
+- **Deferred known issues are filed as their own entry or in a group.** `external-review`'s
+  new "Filing deferred known issues" section files every deferred known issue that does not
+  block. One rated Medium or higher **and** Likely or Almost Always gets its own entry; any other
+  joins a grouped entry for its unit and kind of defect, or starts one. The `KNOWN_ISSUES`
+  template gives the grouped entry's shape. The reviewers still return one finding
   per defect, and the findings table still has one row per finding.
 
 ## [2.4.1] - 2026-11-29

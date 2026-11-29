@@ -62,8 +62,8 @@ rating hides which you are looking at. Both still get fixed.
 **Path is what kind of use reaches the defect; Area is what kind of file holds it.** A README step
 that breaks the workflow is `Docs` on the `Happy Path`.
 
-**A grouped entry** holds the findings below `external-review`'s filing bar that share one unit
-and one kind of defect. Its title names both (`Edge cases in install-link.sh`). It is rated by its
+**A grouped entry** holds deferred findings that do not get an entry of their own (see
+`external-review`, "Filing deferred known issues") and that share one unit and one kind of defect. Its title names both (`Edge cases in install-link.sh`). It is rated by its
 most severe member, and its **Where** cites the unit. Each section lists the members, one bullet or
 step each, and each member keeps its own Source. When a member is fixed, remove it from the list;
 close the entry when none is left.
