@@ -10,6 +10,13 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-11-29
+
+### Added
+
+- **`ENH-47`** filed: let Claude be the external reviewer when Codex or Gemini runs the
+  workflow, so a phase run there still gets two independent reviewers.
+
 ## [2.4.0] - 2026-11-29
 
 ### Changed
@@ -1267,7 +1274,8 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.2.2...v2.3.0
