@@ -859,5 +859,18 @@ class IsolatedPythonTest(unittest.TestCase):
         self.assertEqual(bare, [])
 
 
+
+class StrongestPerReviewerTest(unittest.TestCase):
+    """Asking for Astra must not also switch Gemini to Carbon, and the reverse (KI-158)."""
+
+    def test_each_ladder_has_its_own_strongest_switch(self):
+        # Fails if one variable feeds --strongest to both ladders.
+        code = fence(ER, "discovery")
+        codex = next(line for line in code.splitlines() if "codex_ladder --effort" in line)
+        gemini = next(line for line in code.splitlines() if "gemini_ladder --effort" in line)
+        self.assertIn("$CODEX_STRONGEST", codex)
+        self.assertIn("$GEMINI_STRONGEST", gemini)
+        self.assertNotRegex(code, r"\$STRONGEST\b")
+
 if __name__ == "__main__":
     unittest.main()

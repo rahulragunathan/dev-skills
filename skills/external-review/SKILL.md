@@ -83,8 +83,9 @@ there and verify it with `tests/gemini-ladder.bats`.
 
 **The default reviewers are Sol and Neon.** Each ladder leaves its strongest family out (its
 `STRONGEST`: Astra for Codex, Carbon for Gemini) unless it is called with `--strongest`, because
-that family's usage runs out. Pass `--strongest` only when the user asks for Astra or Carbon on
-that review; that ladder then starts there, and downshifts to the default family as usual.
+that family's usage runs out. Each ladder has its own switch, `CODEX_STRONGEST` and
+`GEMINI_STRONGEST`: set only the one for the model the user asked for on that review. That
+ladder then starts there and downshifts to the default family as usual; the other is unchanged.
 
 **Only Gemini models through `agy`.** The `^gemini-` filter is not cosmetic: `agy` also offers
 `claude-*` and `gpt-oss-*`. The filter keeps the run inside the Gemini subscription;
@@ -112,13 +113,14 @@ running:
 ```bash
 # fence: discovery
 EFFORT=high   # only when the user asks for another: EFFORT=max (or xhigh, medium)
-STRONGEST=""  # only when the user asks for Astra or Carbon on this review: STRONGEST=--strongest
-CODEX_RUNGS="$(codex_ladder --effort "$EFFORT" $STRONGEST)" || CODEX_RUNGS=""
+CODEX_STRONGEST=""   # only when the user asks for Astra on this review: CODEX_STRONGEST=--strongest
+GEMINI_STRONGEST=""  # only when the user asks for Carbon on this review: GEMINI_STRONGEST=--strongest
+CODEX_RUNGS="$(codex_ladder --effort "$EFFORT" $CODEX_STRONGEST)" || CODEX_RUNGS=""
 IFS=: read -r slug effort <<< "${CODEX_RUNGS%% *}"
 [ -n "$slug" ] && [ -n "$effort" ] || { CODEX_RUNGS=""; echo "No Codex rung at $EFFORT (no model offers it, or no readable cache) — record no output for Codex, do not run"; }
 # Listing and ranking run apart, so a failure names the program that failed.
 if MODELS="$(agy_models)"; then
-  if GEMINI_RUNGS="$(printf '%s\n' "$MODELS" | gemini_ladder --effort "$EFFORT" $STRONGEST)"; then
+  if GEMINI_RUNGS="$(printf '%s\n' "$MODELS" | gemini_ladder --effort "$EFFORT" $GEMINI_STRONGEST)"; then
     [ -n "$GEMINI_RUNGS" ] || echo "No Gemini model offers $EFFORT effort — record no output for Gemini, do not run"
   else
     GEMINI_RUNGS=""; echo "gemini-ladder.py failed — record no output for Gemini, do not run"
