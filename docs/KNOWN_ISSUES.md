@@ -413,39 +413,6 @@ that the next phase start overwrites it and drop the between-phases rule. Decide
 
 ---
 
-<a id="ki-158"></a>
-
-## KI-158 — The --strongest flag switches both reviewers when the user asks for one
-
-**Severity:** Medium
-**Likelihood:** Likely
-**Path:** Happy Path
-**Area:** Code
-**Where:** [SKILL.md](../skills/external-review/SKILL.md) — `STRONGEST=""`
-
-### What Happens
-
-The discovery block has one `STRONGEST` variable, passed to both ladders, so asking for Astra
-on one review also moves Gemini to Carbon.
-
-### Steps To Reproduce
-
-1. Set `STRONGEST=--strongest` for a review where the user asked for Astra only.
-2. Both ladders put their strongest family first.
-
-### Example Scenario
-
-A request for Astra spends Carbon's usage, which runs out, on a review that did not ask for it.
-
-### Notes For A Fix
-
-One variable per reviewer, `CODEX_STRONGEST` and `GEMINI_STRONGEST`, and the text that sets
-each. Test the fence with only one set.
-
-**Source:** gpt-6.2-sol:high (sol-10) — repo review, roadmap reset 2026-11-29.
-
----
-
 <a id="ki-159"></a>
 
 ## KI-159 — Edge cases in the review loops, preflight and progress.sh

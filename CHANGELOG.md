@@ -10,6 +10,14 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.3] - 2026-11-29
+
+### Fixed
+
+- **`KI-158`: asking for Astra also switched Gemini to Carbon.** One `STRONGEST` variable fed
+  `--strongest` to both ladders. Each ladder now has its own switch, `CODEX_STRONGEST` and
+  `GEMINI_STRONGEST`, so a request for one model leaves the other reviewer on its default.
+
 ## [2.5.2] - 2026-11-29
 
 ### Fixed
