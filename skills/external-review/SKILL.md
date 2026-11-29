@@ -65,12 +65,12 @@ publish what they offer, so read it at run time.
 ```bash
 # fence: ladder-wrappers
 # Codex — codex-ladder.py ranks the cache (see below) and emits slug:effort rungs.
-codex_ladder() { python3 "$CLAUDE_PLUGIN_ROOT/skills/external-review/codex-ladder.py" \
+codex_ladder() { python3 -I "$CLAUDE_PLUGIN_ROOT/skills/external-review/codex-ladder.py" \
   "$HOME/.codex/models_cache.json" "$@"; }
 
 # Gemini — `agy models` publishes no ranking; gemini-ladder.py ranks the listing on its stdin.
 agy_models() { agy models 2>"<scratchpad>/agy-models.err"; }
-gemini_ladder() { python3 "$CLAUDE_PLUGIN_ROOT/skills/external-review/gemini-ladder.py" "$@"; }
+gemini_ladder() { python3 -I "$CLAUDE_PLUGIN_ROOT/skills/external-review/gemini-ladder.py" "$@"; }
 ```
 
 **`codex-ladder.py` owns the Codex ranking**, and its docstring states the order; the family order

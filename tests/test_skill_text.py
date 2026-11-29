@@ -589,7 +589,7 @@ class PassFourTest(unittest.TestCase):
         for name in ("README.md", "s02-lifetime-surface.md"):
             with self.subTest(name=name):
                 text = (ROOT / "skills/design-review/tests" / name).read_text()
-                self.assertIn("[ENH-44](../../../docs/ENHANCEMENTS.md#enh-44)", text)
+                self.assertIn("[KI-151](../../../docs/KNOWN_ISSUES.md#ki-151)", text)
                 self.assertNotIn("UNK-04", text)
 
     def test_plan_blocking_sets_only_the_opening_word(self):
@@ -843,6 +843,20 @@ class FilingDeferredTest(unittest.TestCase):
         # Fails if the KI template gives no shape for a grouped entry.
         self.assertIn("**A grouped entry**", self.ki)
         self.assertIn("rated by its most severe member", self.ki)
+
+
+class IsolatedPythonTest(unittest.TestCase):
+    """A helper run from a skill must not import modules from the folder it runs in."""
+
+    BARE = re.compile(r"\bpython3(?! -I\b)(?=\s)")
+
+    def test_skills_and_helpers_run_python_isolated(self):
+        # Fails if a SKILL.md or a helper script starts python3 without -I, so a module planted
+        # in the reviewed repository could load in place of the standard library.
+        paths = SKILLS + sorted(ROOT.glob("skills/*/*.sh"))
+        bare = [f"{p.relative_to(ROOT)}:{n}" for p in paths
+                for n, line in enumerate(p.read_text().splitlines(), 1) if self.BARE.search(line)]
+        self.assertEqual(bare, [])
 
 
 if __name__ == "__main__":

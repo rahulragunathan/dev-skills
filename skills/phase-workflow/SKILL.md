@@ -86,7 +86,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    # it forked: a reused branch name must not inherit an old phase's record.
    HEAD_SHA="$(git rev-parse --verify "refs/heads/$PHASE_BRANCH^{commit}")"
    RECORDED="$(git show "${HEAD_SHA}:docs/PHASE_RECORD.md" \
-     | python3 "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get PHASE_BRANCH)" || RECORDED=""
+     | python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get PHASE_BRANCH)" || RECORDED=""
    FORK="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$HEAD_SHA")" || { echo "NO FORK POINT — stop"; exit 1; }
    CHANGED=0; git diff --quiet "$FORK" "$HEAD_SHA" -- docs/PHASE_RECORD.md || CHANGED=$?   # 1 differs; more is an error
    git diff --quiet "$HEAD_SHA" -- docs/PHASE_RECORD.md && [ "$RECORDED" = "$PHASE_BRANCH" ] && [ "$CHANGED" -eq 1 ] \
@@ -145,7 +145,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
      ```bash
      # fence: dependency-scan
-     python3 "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/dependency-scan.py" --root .
+     python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/dependency-scan.py" --root .
      ```
 
      It reads only the committed lockfiles, with `osv-scanner`, and sends package names and versions (never source) to the OSV database; a private package name can still identify an internal service, so pass `--offline` with a downloaded database where that matters. Exit 0 is clean or nothing to scan, 1 is findings, 3 is a coverage gap (a manifest with no lockfile, a file with no packages, an unpinned requirement), and 2 is a scanner that is missing or failed. Each finding and gap joins the review record like any other finding (below); use a test where behaviour changes. Upgrade the vulnerable dependency. For a coverage gap, supply the input the scanner names. Rescan the committed fix before marking either row `Fixed In Phase`. A missing scanner is reported like a missing review CLI and never blocks the gate. Run it again before the gate if any dependency file or `osv-scanner.toml` changed after it ran, and say which commit it scanned: online advisories change over time. Change it in `dependency-scan.py` and verify it with `tests/dependency-scan.bats`.
@@ -259,7 +259,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
    A test with no valid red is fixed or deleted — never carried — and any issue it claimed to close does not move to CHANGELOG until a test that does discriminate exists. Report the tests without a `Red:` line and the result of each mutation; a phase where every new test has its line says so.
 4. **Documentation pass — holistic, not delta.** Check every doc against the code *as it now stands*, fixing drift from earlier phases too:
-   - **Run `project-docs`' name check** (`python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .`). It reads the tracked Markdown except history (CHANGELOG, dated plans and specs), templates and test input; the reads below cover the rest. It is advisory: fix each item it lists or mark it with an ignore comment. It cannot catch a false claim.
+   - **Run `project-docs`' name check** (`python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .`). It reads the tracked Markdown except history (CHANGELOG, dated plans and specs), templates and test input; the reads below cover the rest. It is advisory: fix each item it lists or mark it with an ignore comment. It cannot catch a false claim.
    - **Read in full every doc that names something this phase added, changed, renamed or removed.** The diff gives the list: grep the docs for each changed name. Also read in full any doc found wrong during the phase, whatever the reason.
    - **README.md** — setup and usage; rewrite clean-slate when stale.
    - **docs/ARCHITECTURE.md** — **records and explains every diagram the project has**, one short section each saying what it depicts and when to regenerate it, not a bare embed. Regenerate each one with `drawio:create-diagram` and compare against the generator committed at §2 (commit the `.drawio` source, generator script, and rendered PNG). **Drift-check the generator, not the PNG** — its box and edge labels are string literals naming modules and files, so they drop into the identifier check below, while a PNG is opaque to it. Catch a stale render mechanically: regenerate, then `git status`; if the PNG changes it was already out of date with its own source.
@@ -373,9 +373,9 @@ what remains expired.
      # The first table is this repository's phase; phase-record.py reads it and nothing below it.
      RECORD="$(git show "${INSPECTED}:docs/PHASE_RECORD.md")"
      READ="$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py"
-     GOT_REPO="$(printf '%s\n' "$RECORD" | python3 "$READ" get REPO)" || GOT_REPO=""
-     GOT_PR="$(printf '%s\n' "$RECORD" | python3 "$READ" get PR)" || GOT_PR=""
-     GOT_RELEASE="$(printf '%s\n' "$RECORD" | python3 "$READ" get Release)" || GOT_RELEASE=""
+     GOT_REPO="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get REPO)" || GOT_REPO=""
+     GOT_PR="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get PR)" || GOT_PR=""
+     GOT_RELEASE="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get Release)" || GOT_RELEASE=""
      [ -n "$PR" ] && [ -n "$REPO" ] && [ -n "$VERSION" ] && [ "$GOT_REPO" = "$REPO" ] \
        && [ "$GOT_PR" = "$PR" ] && [ "$GOT_RELEASE" = "v$VERSION" ] \
        || { echo "PHASE RECORD DOES NOT NAME $REPO PR $PR AND v$VERSION — update it"; exit 1; }
@@ -498,7 +498,7 @@ has a newer one:
 
 ```bash
 # fence: mid-scan
-MID="$(python3 "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/bats_assertions.py" --count-mid skills/*/tests/*.bats)" \
+MID="$(python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/bats_assertions.py" --count-mid skills/*/tests/*.bats)" \
   || { echo "SCAN FAILED — the gate proves nothing"; exit 1; }
 [ "$MID" -eq 0 ] || { echo "MID ASSERTIONS PRESENT: $MID — list them without --count-mid"; exit 1; }
 ```

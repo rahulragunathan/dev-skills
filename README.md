@@ -44,7 +44,7 @@ The plugin itself needs nothing installed. Each skill checks the tools its curre
 | `gh` | phase-workflow (draft PR, checks, merge, tag) | `brew install gh`, then `gh auth login` |
 | `osv-scanner` | phase-workflow (the dependency scan at phase end) | `brew install osv-scanner` |
 | `git`, `python3` | every skill's helpers; the name check lists files with `git` | ship with the Xcode command-line tools |
-| `drawio:create-diagram` | design-review (module and flow diagrams) | the `drawio` plugin: add the `rahulragunathan/drawio` marketplace on your claude.ai account and install it |
+| `drawio:create-diagram` | design-review (module and flow diagrams) | the `drawio` plugin: add the `rahulragunathan/drawio` marketplace and install it |
 | `bats` | running the test suite | `brew install bats-core`, then `bats skills/*/tests/` and `python3 -m unittest discover tests` |
 
 external-review runs two independent reviewers, so one missing CLI is not fatal: it names the reviewer it skipped and reviews with the other. If both are missing it skips the external review altogether and says so; phase-workflow records that in the hand-off. A reviewer that is installed but fails is different: the pass is incomplete, and is re-run or taken to the user.

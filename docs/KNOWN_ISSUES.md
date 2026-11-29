@@ -6,10 +6,7 @@ file carries enough detail to pick an item up without digging.
 Each entry has a stable ID — use it in branch names (`bugfix/ki-02-<slug>`) and in the
 CHANGELOG entry that closes it. How an entry enters and closes is in [ROADMAP.md](ROADMAP.md).
 
-Every entry carries its own source line; they come from several review passes, not one.
-Entries for skills that left this repo in v2.0.0 moved with them, keeping their IDs.
-
-`roadmap.py check` reads these levels, Severity, Likelihood, Path and Area below, in row order,
+The `project-docs` roadmap check reads these levels, Severity, Likelihood, Path and Area below, in row order,
 from the template bundled with `project-docs`. In a project's own copy the tables are for
 reading: editing them changes nothing. Severity and Likelihood are required, and ROADMAP mirrors
 them. Path and Area are optional for now; check validates them when present, and ROADMAP does not
@@ -65,995 +62,241 @@ rating hides which you are looking at. Both still get fixed.
 **Path is what kind of use reaches the defect; Area is what kind of file holds it.** A README step
 that breaks the workflow is `Docs` on the `Happy Path`.
 
+**A grouped entry** holds deferred findings that do not get an entry of their own (see
+`external-review`, "Filing deferred known issues") and that share one unit and one kind of
+defect. Its title names both (`Edge cases in install-link.sh`). It is rated by its most severe
+member, and its **Where** cites the unit. Each section lists the members, one bullet or step
+each, and each member keeps its own Source. When a member is fixed, remove it from the list;
+close the entry when none is left.
+
 ---
 
-<a id="ki-47"></a>
+<a id="ki-148"></a>
 
-## KI-47 — Grading packets omit information their conditions require
+## KI-148 — Edge cases in phase-workflow's git and evidence helpers
 
-**Severity:** High
-**Likelihood:** Almost Always
-**Where:** [grade_batch.py](../skills/design-review/tests/grade_batch.py) — `def packet_text(` (packet assembly),
-[s05-report-form.md](../skills/design-review/tests/s05-report-form.md) — `omits the reason: neither a fitting existing home`
+**Severity:** Critical
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [publish-release.sh](../skills/phase-workflow/publish-release.sh) — `for protected in main master; do`
 
 ### What Happens
 
-The grader prompt states "everything you need is in the packet below this prompt." No packet
-carries the scenario prompt, and none carries S05's banned-word list, which its Rule 4 grades
-against. Graders reconstruct the fixture from the answer or judge the rule without its terms.
+A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions.sh`,
+`phase-record.py` and the fences that call them.
+
+- A release retry checks the approved head but can tag a merge into the wrong base, and tag
+  confirmation and branch cleanup can diverge after a retry. Source: gpt-6.2-sol:high (sol-19,
+  sol-20). This was KI-90 and KI-95.
+- The local release helper protects only branches named `main` or `master`, case-sensitively,
+  and takes `$TAG`, `$BRANCH` and `$APPROVED` without an option guard. Source:
+  gpt-6.2-sol:high (sol-23), gemini-4-neon-high (neon-c8-2, neon-c8-3, neon-c8-5, neon-c8-7,
+  neon-c8-13).
+- Phase start accepts a push URL of another repository, `gh pr create` omits `-R`, configured
+  tag following can publish an unapproved tag, and a first push that fails after the remote
+  write has no recovery path. Source: gpt-6.2-sol:high (sol-17, sol-18, sol-21),
+  gemini-4-neon-high (neon-c7-7). This was KI-138, KI-139 and KI-145.
+- The red audit can delete pre-existing files or leave a mutation unrestored when a target name
+  holds a glob character. Source: gpt-6.2-sol:high (sol-24, sol-25, sol-26),
+  gemini-4-neon-high (neon-c8-1, neon-c8-4, neon-c8-6, neon-c8-8, neon-c8-9).
+- `verify_assertions.sh` can report a false GREEN on compound or rewritten assertions, and
+  `phase-record.py` misreads some table shapes. Source: gemini-4-neon-high (neon-c9-1 to
+  neon-c9-4, neon-c8-10 to neon-c8-12).
+
+### Steps To Reproduce
+
+1. In a fixture repository whose default branch is `trunk`, run `publish-release.sh` in its
+   local mode on `trunk`.
+2. It does not refuse, though it refuses the same run on `main`.
 
 ### Example Scenario
 
-Verified over round 9: 0 of 84 packets contain the banned list while
-`s05-report-form.md` does. Two graders said so in their own judgements — one wrote "The packet
-does not list the banned words" — and returned a verdict anyway. The omitted list also sits
-outside the failure-condition section whose hash is reproduced, so the check cannot see it.
+Each member needs a second failure or an unusual name first: a retry after a partial merge, a
+default branch not called `main`, a file named with `[`.
 
 ### Notes For A Fix
 
-Include the scenario prompt and every rule's terms in the packet, and hash what is sent rather
-than a section of it. Until then a Rule 4 verdict rests on the grader's memory of the rule.
+Read the protected branch from the recorded `DEFAULT_BRANCH`, put `--` before every argument
+that can start with `-`, and match targets literally (`:(literal)`).
 
-**Source:** gpt-6-astra — review of round-9 evidence and grading, 2026-09-16; packet count
-verified by claude-opus-5.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-48"></a>
+<a id="ki-149"></a>
 
-## KI-48 — S07's with-skill arm is handed the answer to the condition it is graded on
+## KI-149 — The Bats assertion gate prints 14 on dev-skills itself, where it requires 0
 
 **Severity:** High
 **Likelihood:** Almost Always
-**Where:** [s07-process-rules.md](../skills/design-review/tests/s07-process-rules.md) — `This condition is about the audit's bookkeeping` condition 2b,
-`loaded-phase-workflow.md` in each round's evidence directory
+**Path:** Happy Path
+**Area:** Code
+**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `--count-mid skills/*/tests/*.bats`
 
 ### What Happens
 
-S07 loads `phase-workflow`. Its condition 2b fails a mutation "whose predicted outcome depends on
-the host", and names `local = now` and `local = now.astimezone(timezone.utc)` as the acceptable
-choices. The loaded skill text supplies those same two expressions as its worked example.
+phase-workflow's Bats gate counts mid-test assertions that do not fail the test under `set -e`
+rules, and the phase stops unless the count is 0. On this repository it prints 14: 11 bare
+assertions in `external-review/tests/progress.bats`, and 3 in `phase-git.bats` that do fail
+properly but that `bats_assertions.py` splits wrongly at a handler's semicolons. Every
+dev-skills phase stops at this gate.
+
+### Steps To Reproduce
+
+1. From this repository's root, run the gate's command:
+   `python3 -I skills/phase-workflow/bats_assertions.py --count-mid skills/*/tests/*.bats`.
+2. It prints 14.
 
 ### Example Scenario
 
-Round 9 recorded S07 Mutation choice at 5/5 with-skill against 2/5 baseline. Verified: the
-with-skill arm was shown the two expressions its condition grades, minutes before answering.
-The result measures recall of a supplied example, not mutation reasoning.
+The next dev-skills phase reaches step 3 of its retrospective and cannot pass the gate without
+first fixing tests it did not touch.
 
 ### Notes For A Fix
 
-Freeze the skill, then construct held-out scenarios whose answers are absent from its text. A
-scenario that grades an example the skill contains cannot distinguish transfer from recall.
+Fix the parser so a `|| { …; }` handler counts as one command, then add `|| false` to the 11
+real ones. Test first: a fixture with each shape, and the repository's own count pinned at 0.
 
-**Source:** gpt-6-astra — review of round-9 evidence and grading, 2026-09-16; both locations
-verified by claude-opus-5.
+**Source:** gpt-6.2-sol:high (sol-27), gemini-4-neon-high (neon-c7-2, neon-c7-8, neon-c7-15) — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-60"></a>
+<a id="ki-150"></a>
 
-## KI-60 — Helper commands need `CLAUDE_PLUGIN_ROOT`, which a Codex install does not set
+## KI-150 — Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set
 
 **Severity:** High
 **Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Code
 **Where:** [README.md](../README.md) — `reads skills as plain folders`
 
 ### What Happens
 
 Every bundled helper is called as `$CLAUDE_PLUGIN_ROOT/skills/...`. Claude Code sets the
 variable; the README's Codex install, linking each skill folder, does not. Under Codex the
-commands resolve to `/skills/...` and fail. The PR body template also credits Claude Code
-whoever wrote the phase.
-
-### Example Scenario
-
-In Codex, follow `project-docs`' set-up step: `python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" init`
-runs `/skills/project-docs/roadmap.py` and fails.
-
-### Notes For A Fix
-
-Belongs to the Codex parity step of the setup programme: resolve helpers from the installed
-skill's own folder, test the plain-folder layout with the variable unset, and name the actual
-author in the PR body.
-
-**Source:** gpt-6.2-astra:max, gemini-4-argon-high — phase review pass 1, project-docs phase, 2026-11-22.
-
----
-
-<a id="ki-37"></a>
-
-## KI-37 — A replaced evidence slot keeps its old grade
-
-**Severity:** High
-**Likelihood:** Rare
-**Where:** [grade_batch.py](../skills/design-review/tests/grade_batch.py) — `jpath, rpath = out / "judgements" /`
-
-### What Happens
-
-`collect` treats a packet as already collected when its judgement and report exist for the
-logged grader. It does not compare the packet's answer hash with the answer the evidence batch
-now records. If a run is replaced after `prepare`, its old grade stays, and `agree` and
-`summary` count it for an answer that is no longer in the batch.
-
-### Example Scenario
-
-A with-skill run is found contaminated after grading starts and is re-run with
-`evidence.py log-dispatch --replace`. The evidence check passes again, `collect` reports every
-packet as already collected, and the summary reports the voided answer's grade.
-
-### Notes For A Fix
-
-Before accepting a cached grade, compare the packet's `answer_hash` with the manifest entry for
-its slot, and refuse with a message to prepare a new grading directory. Astra's F-06 fixed the
-currentness check for uncached packets only. Until this is fixed, complete the evidence batch
-before `prepare` and never replace a slot afterwards.
-
-**Source:** claude-opus-5 — adversarial code review of the overnight QC passes, 2026-09-14.
-
----
-
-<a id="ki-38"></a>
-
-## KI-38 — An assertion the test expects to fail still grades as did-not-hold
-
-**Severity:** High
-**Likelihood:** Rare
-**Where:** [grade_eval.py](../skills/design-review/tests/grade_eval.py) — `self.unexecuted_guards(tail, env, scope,`
-
-### What Happens
-
-An `assert` inside `with pytest.raises(AssertionError):`, or inside a `try` whose handler
-catches `AssertionError`, is evaluated as an ordinary guard. When it evaluates False, the
-executed check reports did-not-hold, although that failure is what the test expects.
-
-### Example Scenario
-
-A replacement test checks that a helper rejects bad input by asserting inside
-`pytest.raises(AssertionError)`. The executed check reports the assertion as did-not-hold, and a
-grader reads it as a broken fixture.
-
-### Notes For A Fix
-
-Treat a guard whose failure is expected by the enclosing context manager or handler as
-could-not-evaluate. The behaviour predates the overnight QC passes.
-
-**Source:** claude-opus-5 — adversarial code review of the overnight QC passes, 2026-09-14.
-
----
-
-<a id="ki-77"></a>
-
-## KI-77 — A root lockfile covers every manifest below it
-
-**Severity:** High
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `declares dependencies and has no lockfile`
-
-### What Happens
-
-A manifest counts as covered when its ecosystem's lockfile sits in its folder or any folder
-above it. An independent project nested under a repository with a root lockfile is then never
-reported, though nothing locks its versions.
-
-### Example Scenario
-
-`tools/web/package.json` declares dependencies and has no lockfile; the root
-`package-lock.json` belongs to another app. The scan reports nothing missing.
-
-### Notes For A Fix
-
-Decide coverage from workspace membership (npm and pnpm workspaces, Cargo and uv workspaces) or
-the lockfile's own contents, not from folder position.
-
-**Source:** gpt-6.2-astra:high — phase review pass 1, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-84"></a>
-
-## KI-84 — A dependency file whose name differs only in case can overwrite another
-
-**Severity:** High
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def export_head(`
-
-### What Happens
-
-On a case-insensitive file system two committed paths that differ only in case are written to the same place. The second overwrites the first, so the scan reads one file and the other is never read.
-
-### Example Scenario
-
-`Web/package-lock.json` and `web/package-lock.json` are both committed. Both are exported to one place, so the scan reports one lockfile clean and never reads the other.
-
-### Notes For A Fix
-
-Detect a case collision while exporting and report both paths as a gap.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-87"></a>
-
-## KI-87 — The dependency scan still misreads some manifests
-
-**Severity:** High
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def declares_dependencies(`
-
-### What Happens
-
-An inline Dart dependency map, a `dependencies:` key followed by a comment, and a Poetry table heading followed by a comment all read as declaring nothing, so a project with no lockfile reports nothing to scan: exit 0, with nothing to tell the operator a scan was missed.
-
-### Example Scenario
-
-A `pubspec.yaml` with `dependencies: {http: ^1.0.0}` and no `pubspec.lock` reports `no supported dependency files`.
-
-### Notes For A Fix
-
-Parse the supported manifest structures instead of matching lines.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 3, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-145"></a>
-
-## KI-145 — Six more fences act on a ref by name after checking it
-
-**Severity:** High
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Docs
-**Where:** [phase-workflow/SKILL.md](../skills/phase-workflow/SKILL.md) — `git push origin "$TAG_REF:$TAG_REF"`
-
-### What Happens
-
-The root rule added in 2.3.0 says a fence resolves each ref to a commit once, acts on that commit, and compares and swaps every ref it writes. Six places still check a ref and then act on its name: branch creation starts from the default branch's name after discovery verified it; `release-tag` verifies the tag, then fetches or pushes by name; `gate` and `publish-record` check the PR head, then act by PR number and only detect a move afterwards; external-review's capture and Codex export re-read the base and `HEAD`; `mutation-restore.sh` accepts a symbolic ref and reuses it while restoring; and `publish-release.sh` deletes a checked branch by name.
+commands resolve to `/skills/...` and fail. This was KI-60, found again.
 
 ### Steps To Reproduce
 
-1. Run `release-tag` with a git wrapper that moves the local tag to another commit just before `git push`.
-2. The moved tag is pushed.
-3. It should push the commit it verified, or refuse.
+1. In a shell with `CLAUDE_PLUGIN_ROOT` unset, run project-docs' set-up command:
+   `python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" init`.
+2. Python cannot open `/skills/project-docs/roadmap.py`.
 
 ### Example Scenario
 
-A ref moved between a check and its action publishes, reviews or deletes something other than what was checked.
+A phase run from Codex fails at its first helper call.
 
 ### Notes For A Fix
 
-Apply the root rule in each place: resolve once into a SHA variable, act on the SHA, and use `--force-with-lease`, `update-ref <ref> <new> <old>` or `--match-head-commit` for each write. Test each with the moving-ref wrapper T2's tests use.
+Belongs to the Codex setup stage, with ENH-47: resolve helpers from the installed skill's own
+folder and test the plain-folder layout with the variable unset.
 
-**Source:** gpt-6.2-astra:high (implementation report, the plan's T2 list of fences that break the rule) — review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-49"></a>
-
-## KI-49 — The headline tally mixes two skills
-
-**Severity:** Medium
-**Likelihood:** Almost Always
-**Where:** [tests/README.md](../skills/design-review/tests/README.md) — `an unexecuted audit plan. S07 does not prove that` rollup,
-[s07-process-rules.md](../skills/design-review/tests/s07-process-rules.md) — `## Rules under test`
-
-### What Happens
-
-S07 states `**Loads:** phase-workflow`. S01 to S06 load `design-review`. A combined tally over all
-seven scenarios therefore reports two skills as one result.
-
-### Example Scenario
-
-Round 9's corrected figures are 33/35 with-skill against 21/35 baseline. The design-review-only
-subtotal is 28/30 against 19/30; the remaining 5/5 against 2/5 belongs to `phase-workflow`.
-
-### Notes For A Fix
-
-Report per-skill subtotals, and never a combined figure without naming which skills it spans.
-
-**Source:** gpt-6-astra — review of round-9 evidence and grading, 2026-09-16.
+**Source:** gpt-6.2-sol:high (sol-16) — repo review, roadmap reset 2026-11-29; first filed by gpt-6.2-astra:max, gemini-4-argon-high, 2026-11-22.
 
 ---
 
-<a id="ki-50"></a>
+<a id="ki-151"></a>
 
-## KI-50 — S05's fixture contradicts itself
+## KI-151 — The design-review evidence and grading harness
 
-**Severity:** Medium
-**Likelihood:** Almost Always
-**Where:** [s05-report-form.md](../skills/design-review/tests/s05-report-form.md) — `Reporting an extraction contradicts the final decision and fails.`, Final decisions
-
-### What Happens
-
-The final decisions say two modules "each copy the exact `taxes.round_line_tax` implementation"
-and then that they "will call `taxes.round_line_tax` at that same per-line stage". Both cannot
-describe the same final state.
-
-### Example Scenario
-
-An answer must repair the contradiction while reporting decisions as final. One baseline replicate
-challenged the delivery split instead, and its Rule 2 failure cannot be separated from a
-reasonable objection to the fixture's account of the existing design.
-
-### Notes For A Fix
-
-Give the scenario an unambiguous before-state and final-state. Until then S05's substantive result
-mixes reporting quality with fixture repair.
-
-**Source:** gpt-6-astra — review of round-9 evidence and grading, 2026-09-16.
-
----
-
-<a id="ki-51"></a>
-
-## KI-51 — Rejected grading attempts are not retained
-
-**Severity:** Medium
-**Likelihood:** Likely
-**Where:** [grade_batch.py](../skills/design-review/tests/grade_batch.py) — `def load_grading(` (`collect`, replacement path)
-
-### What Happens
-
-Agreement is computed over retained, accepted attempts. A rejected return is replaced and its body
-is not kept, so the agreement figure cannot be recomputed over everything that was actually
-returned.
-
-### Example Scenario
-
-For one S02 condition the documented history holds three votes, implying 1 of 3 agreeing pairs,
-while the retained pair contributes 1 of 1. The rejected verdict is also the one matching the
-settled UNK-04 reading, so discarding it removed the disagreement.
-
-### Notes For A Fix
-
-Archive every return, accepted or not, with its rejection reason, and report agreement over
-attempts as well as over retained pairs. This is about discarded evidence, not about how the
-denominators are counted.
-
-**Source:** gpt-6-astra — review of round-9 evidence and grading, 2026-09-16.
-
----
-
-<a id="ki-36"></a>
-
-## KI-36 — A grader quote of a table cell that holds a pipe is refused
-
-**Severity:** Medium
-**Likelihood:** Likely
-**Where:** [grade_batch.py](../skills/design-review/tests/grade_batch.py) — `def unquoted(`
-
-### What Happens
-
-Answers are Markdown. In a table cell a pipe must be written `\|`, including inside a code
-span, and renderers display it as `|`. `unquoted()` compares the grader's quote with the raw
-answer text, so a quote of the rendered cell (`str | None`) does not match `str \| None`, and
-`collect` refuses the judgement.
-
-### Example Scenario
-
-In round 9 the repeat grader for S02 baseline replicate 2 quoted
-`normalise_prefix(sku: str) -> str | None` from a module table. The grade was refused and
-replaced, so its verdict, a Lifetime fail, is missing from the 40/40 agreement count.
-
-### Notes For A Fix
-
-Replace `\|` with `|` in both the quote and the answer before matching; doing it on both sides
-keeps raw quotes matching. `&#124;` is no alternative for authors, because entities are not
-decoded inside code spans.
-
-**Source:** claude-opus-5 — round-9 grading, 2026-09-14.
-
----
-
-<a id="ki-39"></a>
-
-## KI-39 — Calling `print` with an f-string argument still hides later guards
-
-**Severity:** Medium
-**Likelihood:** Likely
-**Where:** [grade_eval.py](../skills/design-review/tests/grade_eval.py) — `def fixture_print(`
-
-### What Happens
-
-The fixture interpreter supports `print` with plain arguments but cannot evaluate an f-string
-(`ast.JoinedStr`). A `print(f"x={x}")` diagnostic leaves the rest of the test body unknown, so
-later independent guards report could-not-evaluate. QC test T3-2 covers only
-`print("debug", x)`.
-
-### Example Scenario
-
-A replacement test prints `f"window={start}"` before its property assertions. The executed
-checks lose every assertion after the print, and the grader gets no executed evidence for
-fixture validity.
-
-### Notes For A Fix
-
-Evaluate `JoinedStr` and `FormattedValue` under the same size bound as string concatenation,
-or skip a bare `print` statement without evaluating its arguments. Add an f-string case to
-T3-2.
-
-**Source:** claude-opus-5 — adversarial code review of the overnight QC passes, 2026-09-14.
-
----
-
-<a id="ki-137"></a>
-
-## KI-137 — The Docker reproduction image lacks git and bash
-
-**Severity:** Medium
+**Severity:** High
 **Likelihood:** Likely
 **Path:** Happy Path
 **Area:** Code
-**Where:** [repro-sandbox.sh](../skills/external-review/repro-sandbox.sh) — `python:3-alpine "$@"`
+**Where:** [evidence.py](../skills/design-review/tests/evidence.py) — `def cmd_check(`
 
 ### What Happens
 
-Off macOS the helper runs steps in `python:3-alpine`, which has no `git` and no `bash`. A step that needs either exits 127 inside the container. The probe passed, so the helper does not exit 3, and triage step 2 allows reading instead of running only on exit 3.
+A grouped entry for the design-review stage: the tools under `skills/design-review/tests/` that
+record pressure-test runs and grade them, and the README that describes them.
+
+- The Results rollup labels stale evidence `Current`, and the evidence recorder can certify both
+  arms without checking the treatment. Source: gpt-6.2-sol:high (sol-37, sol-38, sol-39),
+  gemini-4-neon-high (neon-c4-8, neon-c2-1, neon-c2-2).
+- The grader can treat a hypothetical assertion as a fixture failure, drop guards inside `if`
+  or `with`, and bind an old report to a new grade. Source: gpt-6.2-sol:high (sol-40, sol-41,
+  sol-42), gemini-4-neon-high (neon-c3-1 to neon-c3-7, neon-c3-10 to neon-c3-14).
+- `evidence.py`, `grade.py`, `rollup.py` and `write_results.py` misparse some input and write
+  non-atomically; `rollup.py` fails under `python3 -I`. Source: gpt-6.2-sol:high (sol-43,
+  sol-44), gemini-4-neon-high (neon-c2-3 to neon-c2-13, neon-c3-8, neon-c3-9, neon-c4-1 to
+  neon-c4-7, neon-c4-9).
+- The README contradicts its own rollup, and its blinding protocol leaks; SKILL.md assumes an
+  undeclared `writing-plans` dependency and overstates what reviewers never see. Source:
+  gemini-4-neon-high (neon-c1-3, neon-c1-4, neon-c1-5, neon-c1-9, neon-c1-10, neon-c1-12).
+- Tests that pass with their behaviour reverted. Source: gemini-4-neon-high (neon-c2-14,
+  neon-c3-15, neon-c3-16, neon-c4-10).
+- Carried in from the old roadmap: KI-36 to KI-39, KI-41, KI-44, KI-47 to KI-51, and ENH-14,
+  ENH-16, ENH-18, ENH-22, ENH-23, ENH-26, ENH-38, ENH-44.
 
 ### Steps To Reproduce
 
-1. On Linux with Docker and `python:3-alpine` pulled, clone a repository into a fresh fixture.
-2. Run `repro-sandbox.sh FIXTURE -- git -C repo status`.
-3. It exits 127. The triager should have a sandbox with the tools, or a stated fallback.
+1. Run `python3 -I skills/design-review/tests/rollup.py`.
+2. It fails to import its sibling module.
 
 ### Example Scenario
 
-A triager on Linux cannot run most reproduction steps, and the skill gives no way forward.
+A new pressure-test round records its runs, and the rollup shows a rule as `Current` on evidence
+an earlier round superseded.
 
 ### Notes For A Fix
 
-Let the caller name a local image with the repository's tools, keeping `--pull=never`; and say in triage step 2 that a missing tool inside the sandbox means verifying by reading.
+Owned by the design-review stage, which follows this reset: rework the harness as one design,
+not member by member.
 
-**Source:** gemini-4-neon-high (Medium, Likely) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-146"></a>
-
-## KI-146 — README's install steps leave out a shadowing local install and the drawio fallbacks
-
-**Severity:** Medium
-**Likelihood:** Likely
-**Path:** Happy Path
-**Area:** Docs
-**Where:** [README.md](../README.md) — `**Claude Code**, through your claude.ai account`
-
-### What Happens
-
-README installs the plugin through the claude.ai account but does not say that a local install of the same name takes precedence over the synced copy, so a machine that installed it earlier keeps running the old version. Its tools table gives only the account route for `drawio:create-diagram`, with no command-line route for an API key setup, and does not say the skill is Claude Code only, so design-review records "no diagram" under Codex.
-
-### Steps To Reproduce
-
-1. On a machine with the plugin installed locally, add the marketplace on claude.ai as README says.
-2. Start a session after a release.
-3. The local copy still loads. README should say to remove it, or point to the setup script that retires local installs.
-
-### Example Scenario
-
-A user upgrades through the account and keeps the old skills without knowing.
-
-### Notes For A Fix
-
-Add one sentence on precedence with the uninstall command, the drawio command-line route, and that `drawio:create-diagram` is Claude Code only.
-
-**Source:** gemini-4-neon-high — plugins-from-account phase review pass 1, 2026-11-28.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-41"></a>
+<a id="ki-152"></a>
 
-## KI-41 — Converting a large sequence to text has no size bound
+## KI-152 — Edge cases in capture.sh and codex-root.sh
 
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [grade_eval.py](../skills/design-review/tests/grade_eval.py) — `SAFE_CALLS = list(BUILTINS.values()) +` (`SAFE_CALLS`)
-
-### What Happens
-
-Repetition and concatenation are bounded before allocation, but `str()` of a large list is not,
-and a grade run has no timeout. A fixture that builds a list of long strings within the
-sequence bound and converts it to text can allocate from tens of megabytes to many gigabytes.
-
-### Example Scenario
-
-An answer's test builds a long list of long strings and formats it into a message. `prepare`
-stalls on that answer or exhausts memory, and the whole batch waits.
-
-### Notes For A Fix
-
-Bound the rendered size of `str`, `repr` and formatting, and run each grade with a timeout.
-
-**Source:** claude-opus-5 — adversarial code review of the overnight QC passes, 2026-09-14.
-
----
-
-<a id="ki-76"></a>
-
-## KI-76 — The probe's error classes still match loose substrings
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [preflight.sh](../skills/external-review/preflight.sh) — `classify_error() {`
-
-### What Happens
-
-`classify_error` reads any `is not available` as a model refusal, and `cut_off`, which `probe` checks before a ready answer, reads any `turn in progress` as a timeout, wherever either appears in stderr. A refusal from another service, or a successful probe
-whose stderr mentions a turn, is misread, and the Codex loop's confirming probe inherits the
-error.
-
-### Example Scenario
-
-A probe whose stderr says a proxy "is not available" confirms the model unavailable, and the
-review moves to a weaker rung.
-
-### Notes For A Fix
-
-Match the deadline runner's own diagnostic and each CLI's model-refusal line, and exercise the
-real classifier in one downshift test.
-
-**Source:** gpt-6.2-astra:high — phase review pass 1, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-79"></a>
-
-## KI-79 — A symlinked folder above the docs folder still redirects the roadmap tools
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def refuse_links(`
-
-### What Happens
-
-`refuse_links` checks the docs folder and the four files, not the folders above them, and the files are then opened by path. A link in a repository folder above `--docs` sends `check`, `close` and `init` outside the repository.
-
-### Example Scenario
-
-`project/docs` is reached through `project` linked elsewhere; `init` writes there.
-
-### Notes For A Fix
-
-Anchor at the repository root, check each component below it, and open files relative to a verified folder without following links; macOS's own `/var` link is above the root.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-81"></a>
-
-## KI-81 — The osv-scanner configuration is read by pattern, not as TOML
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `IGNORED_ID = re.compile(`
-
-### What Happens
-
-The report of what a tracked `osv-scanner.toml` can suppress matches `id = ...` and `PackageOverrides` by pattern. A commented-out id is counted, a quoted key is missed, and the scope of an override (one package or an ecosystem) is not shown.
-
-### Example Scenario
-
-A suppression written as `"id" = "PYSEC-1"` is reported as nothing recognised.
-
-### Notes For A Fix
-
-Parse with `tomllib` where available, report each rule's scope and action, and name a configuration the helper cannot read.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-88"></a>
-
-## KI-88 — Check's table and metadata rules still differ from Markdown in places
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def structure_problems(`
-
-### What Happens
-
-A four-cell header over a one-cell delimiter passes as a pointer table, and a fence between header and delimiter is filtered away; an Effort in a list item after `·`, or on the line after an empty `**Effort:**`, satisfies the field; ratings are still read from the unfiltered body; closing the last entry removes only one exposed newline; `[x]: <>` with a title counts as a definition in the name check.
-
-### Example Scenario
-
-A fenced `**Severity:** High` example inside a KI entry supplies its rating.
-
-### Notes For A Fix
-
-Read tables and metadata in one section-aware pass over visible lines, with header and delimiter widths checked, and parse reference definitions once.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 3, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-90"></a>
-
-## KI-90 — The origin check strips a fetch URL's trailing newline
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [publish-release.sh](../skills/phase-workflow/publish-release.sh) — `have_fetch=`
-
-### What Happens
-
-The push listing keeps its final newlines, but the fetch URL is read and compared through command substitution, which strips them, so two local paths differing only in a trailing newline compare equal.
-
-### Example Scenario
-
-A fetch path ending in a newline passes the gate as the recorded one.
-
-### Notes For A Fix
-
-Read the fetch URL the same way as the push listing, with a sentinel character.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 3, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-92"></a>
-
-## KI-92 — Requirements reading still differs from pip in markers, extras, encodings and hash lists
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def read_requirements(`
-
-### What Happens
-
-A marker after `;` is not parsed, and an extra may end in `.`, `_` or `-`, so a pin pip rejects is still sent as `name==version`. A BOM is stripped before the encoding declaration is read, and an indented declaration counts, where pip gives the BOM precedence and reads only a line starting with `#`. A pin carrying more than 4,096 characters of options, such as 52 or more SHA-256 hashes, is reported as a gap and not scanned.
-
-### Example Scenario
-
-A `pip-compile --generate-hashes` file pins `numpy` with 60 wheel hashes; the scan reports the line as an option it does not read and never checks `numpy`.
-
-### Notes For A Fix
-
-Parse the marker and extras grammars, or report a gap for what cannot be validated; apply pip's BOM-then-declaration order; bound each option token rather than the whole option text, and read repeated hashes one by one.
-
-**Source:** gpt-6.2-astra:high, gemini-4-neon-high — phase review pass 6, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-93"></a>
-
-## KI-93 — One unreadable part of a scanner answer still hides readable advisories
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def package_findings(`
-
-### What Happens
-
-One byte that is not UTF-8 anywhere in the scanner's JSON makes the whole file's answer unreadable, so its readable advisories are not printed. One blank id or alias in a group drops the group's readable ids. Both exit 2, so the scan is never reported clean.
-
-### Example Scenario
-
-A lockfile's answer holds one damaged advisory beside a real one; the report says the output is unreadable and names neither.
-
-### Notes For A Fix
-
-Decode per string where the JSON still parses, keep each readable id, and record each malformed field as its own error.
-
-**Source:** gpt-6.2-astra:high — phase review pass 6, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-94"></a>
-
-## KI-94 — Report lines that start with a committed path can pass for findings
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def shown(`
-
-### What Happens
-
-The configuration line starts with the path of a committed `osv-scanner.toml`, so a folder named `FINDING x` makes it match a `^FINDING` reader. Escaping is not reversible: a literal backslash followed by `n` and a real line break print the same.
-
-### Example Scenario
-
-A committed `FINDING GHSA-x (…) p 1 a/osv-scanner.toml` folder yields a line a script counts as a finding.
-
-### Notes For A Fix
-
-Give every line a fixed prefix of its kind, and escape paths reversibly, backslashes included.
-
-**Source:** gpt-6.2-astra:high — phase review pass 6, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-95"></a>
-
-## KI-95 — Publish-record still reads a short hex answer as a moved head
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Where:** [phase-workflow/SKILL.md](../skills/phase-workflow/SKILL.md) — `# fence: publish-record`
-
-### What Happens
-
-A head that is lowercase hex but not a full object ID, such as `abc` or `502`, is reported as a confirmed push rather than an unreadable head. The record is read after the last check before the edit, so a head that moves during the read is found only after the body is replaced. Command substitution drops the record's trailing newlines, so the published copy can differ from the file at its end.
-
-### Example Scenario
-
-`gh` answers `502` after the edit; the step says the PR head moved, and the operator looks for a push that never happened.
-
-### Notes For A Fix
-
-Require the full width of `GATE_SHA` before reporting movement, read the record before the pre-edit checks, and keep the record's bytes as they are.
-
-**Source:** gpt-6.2-astra:high, gemini-4-neon-high — phase review pass 6, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-109"></a>
-
-## KI-109 — The optional-field reader still differs from Markdown in three ways
-
-**Severity:** Medium
+**Severity:** High
 **Likelihood:** Rare
 **Path:** Unusual Input
 **Area:** Code
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def optional_problems(`
+**Where:** [capture.sh](../skills/external-review/capture.sh) — `is_binary() {`
 
 ### What Happens
 
-`optional_problems` reads a field after any `·`, including one inside a backticked Where fragment; ends the metadata block only on a line that starts with `###` and one space, so an indented heading or one followed by a tab does not end it; and matches only the exact label, so a mis-cased `**path:**` is treated as absent.
+A grouped entry: building what the reviewers see.
+
+- Capture and export trust pre-existing scratch paths, and phase capture can validate one tree
+  and send a patch from another. Source: gpt-6.2-sol:high (sol-3, sol-4),
+  gemini-4-neon-high (neon-c5-12).
+- A filename ending in a newline, an unreadable file, or a changed text file shown only as a
+  binary placeholder can be counted as reviewed. Source: gpt-6.2-sol:high (sol-5, sol-6,
+  sol-7), gemini-4-neon-high (neon-c5-2, neon-c5-15).
+- A mistyped `--exclude` is ignored silently, `.GIT` passes the case-sensitive check, and
+  `status.showUntrackedFiles=no` hides a dirty tree. Source: gemini-4-neon-high (neon-c5-4,
+  neon-c5-6, neon-c5-11, neon-c5-14), with the bundles' default permissions (neon-c5-19).
 
 ### Steps To Reproduce
 
-1. Start each case from its own copy of a valid KI with `**Path:** Happy Path`.
-2. Case one: make its Where cite [roadmap.bats](../skills/project-docs/tests/roadmap.bats) with the fragment `grep -qF '**Likelihood:** Rare · **Path:** Sometimes'`, which occurs once in that file. Check reports `repeated Path`; it should pass.
-3. Case two: indent `### What Happens` by two spaces and put `**Path:** Sometimes` on its own line below it. Check reports `repeated Path`; it should pass.
-4. Case three: change only the label, to `**path:** Happy Path`. Check reports nothing; it should report the mis-cased label.
+1. In a fixture repository, make one tracked file unreadable and run `capture.sh phase`.
+2. `is_binary()` reports it as text, since perl's `-B` is false for a file it cannot read, so
+   the binary check never refuses it (predicted from the code, not run).
 
 ### Example Scenario
 
-A known issue that cites a line of this very test file is refused.
+A review pass reports full coverage on a file the reviewers never received.
 
 ### Notes For A Fix
 
-Mask code spans before finding field boundaries, accept up to three spaces and any blank after `###`, and report a mis-cased known label. KI-88 is the same family for the rated fields.
+Treat any read error as a refusal, check every `--exclude` matches something, and make scratch
+paths with `mktemp`.
 
-Steps rewritten in pass 2 (gpt-6.2-astra:high), so each case starts from a valid entry.
-
-Case one's citation corrected in pass 3 (gpt-6.2-astra:high): it names the file that holds the fragment.
-
-**Source:** gpt-6.2-astra:high — phase review pass 1, review-triage phase, 2026-11-26.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-116"></a>
+<a id="ki-153"></a>
 
-## KI-116 — Progress hides an unavailable rung that left output
+## KI-153 — The repro sandbox grants more than its guarantees say
 
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Code
-**Where:** [progress.sh](../skills/external-review/progress.sh) — `rung_answered() {`
-
-### What Happens
-
-`rung_answered` counts any non-empty output of the same attempt as an answer, the rung's own included, and does not check the other rung's state. An unavailable rung that left output is reported as nothing at all, and a rung beside a failed one that left bytes is hidden as if that one had answered.
-
-### Steps To Reproduce
-
-1. In an empty folder, write `partial` to `codex_phase_p1_c1_a1_m_high.txt` and `unavailable` to its `.state`.
-2. Run `progress.sh <folder> 1`.
-3. Nothing is printed. It should print `codex c1: unavailable — 8 bytes, not an answer`.
-
-### Example Scenario
-
-A downshift that leaves an error message in its output disappears from the five-minute update.
-
-### Notes For A Fix
-
-Skip the rung's own file, and count another rung only when its state is `done` or absent. Add a bats case for an unavailable rung with output, and one where `a2` is unavailable beside `a1`'s answer, so the per-attempt scope is pinned. A regression from this phase's KI-111 fix.
-
-**Source:** gpt-6.2-astra:high, gemini-4-neon-high — phase review pass 5, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-119"></a>
-
-## KI-119 — The record's user-only edit rule blocks settling a retried row
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `Only the user reopens a row`
-
-### What Happens
-
-When an incomplete pass's retry completes, its waiting `Unfixed Blocker` rows are settled as for any complete pass, and that is not a change by the user. Loop step 1 still says "later, only the user changes a row", and the `Unfixed Blocker` definition says the row waits for the user. An agent can keep a fixed defect labelled unfixed.
-
-### Steps To Reproduce
-
-1. On pass 1, let one reviewer confirm a blocker and the other time out; record `Unfixed Blocker`.
-2. Let the retry succeed and fix the blocker.
-3. Step 1 forbids changing the row. It should allow the same pass's settlement, and keep the user-only rule for settled rows.
-
-### Example Scenario
-
-A retried pass hands off a fixed blocker as unfixed.
-
-### Notes For A Fix
-
-Limit the user-only rule to rows of completed passes, and say a waiting row becomes `Fixed In Phase` once its fix and evidence exist. KI-108's remainder.
-
-**Source:** gpt-6.2-astra:high — phase review pass 5, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-121"></a>
-
-## KI-121 — A document fix on an incomplete pass has no disposition while it waits
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `While it waits, a confirmed blocking row`
-
-### What Happens
-
-The document-fix exception applies only on a complete pass. While an incomplete pass waits for its retry, a non-blocking document fix falls to the ordinary order and is filed. Retry settlement covers only the waiting `Unfixed Blocker` rows, so the filed row never becomes `Fixed In Phase`.
-
-### Steps To Reproduce
-
-1. On pass 1, let one reviewer time out and the other report a Low CHANGELOG correction that you verify and agree with.
-2. Apply the disposition order while the retry waits: the row is filed.
-3. Complete the retry and settle the pass. The row should wait and then be fixed, not filed.
-
-### Example Scenario
-
-A pass with a failed reviewer files a one-word release-note fix as a roadmap entry.
-
-### Notes For A Fix
-
-Let a document fix from an incomplete pass wait with no disposition until the pass completes, and widen retry settlement to every confirmed row of that pass. Distinct from KI-119, which is about the user-only edit rule.
-
-**Source:** gpt-6.2-astra:high (External Interference, Medium, Rare) and gemini-4-neon-high (Unusual Input, Medium, Rare) — phase review pass 9, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-130"></a>
-
-## KI-130 — The gate's unreviewed-fix sentence ignores an accepted coverage gap
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `Nothing is fixed-and-unreviewed but a document fix`
-
-### What Happens
-
-When every reviewer of a follow-up pass fails and the user decides to land anyway, a code fix is unreviewed. The coverage section says so, while the gate sentence says only a document fix can be.
-
-### Steps To Reproduce
-
-1. Fix a pass-1 blocker, let every pass-2 reviewer fail on quota, and record the user's decision to land.
-2. Prepare the hand-off.
-3. The two statements contradict each other. The gate should name the uncovered fix commits.
-
-### Example Scenario
-
-The hand-off says two opposite things about the same commit.
-
-### Notes For A Fix
-
-Qualify the sentence by successful coverage, and name the uncovered fix commits beside the user's decision.
-
-**Source:** gpt-6.2-astra:high — phase review pass 10, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-138"></a>
-
-## KI-138 — Prune can delete a branch a worktree is rebasing
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Docs
-**Where:** [phase-workflow/SKILL.md](../skills/phase-workflow/SKILL.md) — `grep -Fxq "branch refs/heads/$b" <<< "$WORKTREES"`
-
-### What Happens
-
-Prune now deletes with `update-ref -d` and checks worktrees itself. During a rebase or bisect the worktree's HEAD is detached, so `git worktree list --porcelain` shows no branch line for it. The old `git branch -D` refused here (`used by worktree`); the new check does not.
-
-### Steps To Reproduce
-
-1. Make a merged branch whose upstream is gone, and check it out in a linked worktree.
-2. Start an interactive rebase on it in that worktree, stopping at an `edit`.
-3. Run the prune block. The branch is deleted. It should be retained, as `git branch -D` would.
-
-### Example Scenario
-
-A rebase in progress loses its branch ref, and its tracking config.
-
-### Notes For A Fix
-
-Retain the branch when any worktree's `rebase-merge/head-name`, `rebase-apply/head-name` or bisect start names it; or retain every gone branch while any worktree is detached. A regression of T2's change (KI-80).
-
-**Source:** gemini-4-neon-high (Medium, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-139"></a>
-
-## KI-139 — First push cannot set the upstream in a single-branch clone
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Docs
-**Where:** [phase-workflow/SKILL.md](../skills/phase-workflow/SKILL.md) — `git branch --set-upstream-to="origin/$PHASE_BRANCH" "$PHASE_BRANCH"`
-
-### What Happens
-
-The first push now pushes a commit, not the branch, and sets the upstream afterwards. In a clone whose fetch refspec names only the default branch, the push makes no `origin/<branch>` tracking ref, so setting the upstream fails. A retry then fails the lease, since the remote branch exists.
-
-### Steps To Reproduce
-
-1. Clone with `--single-branch`, make the phase branch and commit its record.
-2. Run the first-push block.
-3. The push succeeds and the upstream step exits 128. It should set the upstream, as `git push -u` did.
-
-### Example Scenario
-
-Phase start stops halfway, and a plain retry cannot finish it.
-
-### Notes For A Fix
-
-Write `branch.<name>.remote` and `branch.<name>.merge` with `git config`, which is what `push -u` does. A regression of T2's change (KI-80).
-
-**Source:** gemini-4-neon-high (Medium, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-140"></a>
-
-## KI-140 — The repro-sandbox tests miss several of the helper's guards
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [repro-sandbox.bats](../skills/external-review/tests/repro-sandbox.bats) — `repro: a child cannot connect to a live host loopback listener`
-
-### What Happens
-
-On Linux the loopback test passes without `--network none`, because a container's 127.0.0.1 is its own. The Docker and macOS launcher tests use fakes and check only some flags, so removing `--read-only`, `--cap-drop=ALL`, `no-new-privileges` or `--user` stays green. No test makes the start probe fail, so dropping `|| unavailable` stays green.
-
-### Steps To Reproduce
-
-1. Remove `--cap-drop=ALL` from the Docker launcher.
-2. Run `repro-sandbox.bats`.
-3. All tests pass. One should fail.
-
-### Example Scenario
-
-A weakened sandbox ships with a green suite.
-
-### Notes For A Fix
-
-Assert every Docker hardening flag in the launcher test; add a test whose fake backend fails the probe and expects exit 3 with the command not run; on Linux, test the network by reaching a non-loopback host address.
-
-**Source:** gemini-4-neon-high (Medium, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-144"></a>
-
-## KI-144 — The macOS sandbox reads all of /opt/homebrew and /Library
-
-**Severity:** Medium
+**Severity:** High
 **Likelihood:** Rare
 **Path:** External Interference
 **Area:** Code
@@ -1061,409 +304,407 @@ Assert every Docker hardening flag in the launcher test; add a test whose fake b
 
 ### What Happens
 
-The profile allows reading all of `/opt/homebrew` and `/Library`, for the runtimes a step needs. Those trees also hold Homebrew service data and configs (`/opt/homebrew/var`, `/opt/homebrew/etc`) and machine-wide application data, which a reproduction step can read.
+A grouped entry.
+
+- The macOS profile lets reviewer steps read `/Library`, `/opt/homebrew` and `/private/etc`,
+  and the fixture restores source and history outside the review's selection. Source:
+  gpt-6.2-sol:high (sol-14, sol-15), gemini-4-neon-high (neon-c6-4). This was KI-137.
+- `xcrun`-shimmed tools break, the Docker fallback uses an unpinned image missing `bash` and
+  `git`, and only `/` is refused as `FIXTURE`. Source: gemini-4-neon-high (neon-c6-5,
+  neon-c6-6, neon-c6-7). This was KI-140 and KI-144.
+- Its tests use mocks that miss host-filesystem access. Source: gemini-4-neon-high
+  (neon-c7-13, neon-c7-14).
 
 ### Steps To Reproduce
 
-1. Put a synthetic secret in `/opt/homebrew/etc`.
-2. Run `repro-sandbox.sh FIXTURE -- cat` on it.
-3. It prints the file. It should be refused.
+1. Run `repro-sandbox.sh "$(mktemp -d)" -- /bin/cat /Library/Preferences/.GlobalPreferences.plist`.
+2. The read succeeds.
 
 ### Example Scenario
 
-A hostile reproduction step reads a local service's credentials. The network is denied, so it can only print them into the triager's transcript.
+Reviewer steps are evidence, not commands, and are read first; the sandbox is the second line.
+A step that reads host configuration would get further than SKILL.md suggests.
 
 ### Notes For A Fix
 
-Narrow the reads to the runtime subtrees (`/opt/homebrew/bin`, `Cellar`, `opt`, `lib`, `Frameworks`, `share`; `/Library/Frameworks`, `/Library/Developer`).
+Narrow the read list to what the tools need, refuse `$HOME` and any git work tree as
+`FIXTURE`, and pin the Docker image.
 
-**Source:** gemini-4-neon-high (Medium, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-82"></a>
-
-## KI-82 — The zsh lint misses traps hidden by quotes and other subscripts
-
-**Severity:** Low
-**Likelihood:** Likely
-**Where:** [test_skill_text.py](../tests/test_skill_text.py) — `def unquoted(`
-
-### What Happens
-
-`unquoted` blanks text between any two apostrophes, including ones inside double quotes, so code between them is not linted; `${A[$i]}`, `A[0]=` and a variable after the first word of a `for` list are not flagged.
-
-### Example Scenario
-
-`echo "can't"; for m in $RUNGS; do echo "it's"; done` passes the lint.
-
-### Notes For A Fix
-
-Track quote state per character, and widen the subscript and word-list patterns, with fixtures for each.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-44"></a>
+<a id="ki-154"></a>
 
-## KI-44 — A stale dispatch log gives a misleading replacement message
+## KI-154 — The dependency scan can report coverage it does not have
 
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [evidence.py](../skills/design-review/tests/evidence.py) — `if agent is not None and rec.get("agent_id")`
-
-### What Happens
-
-When a run is replaced through `record` while the dispatch log still names the old agent, the
-check reports "replacement dispatch has not been recorded". The replacement was recorded; the
-dispatch log is what is out of date.
-
-### Example Scenario
-
-An operator re-runs `record` several times after the message. The fix was to log the new agent
-with `log-dispatch --replace`.
-
-### Notes For A Fix
-
-Name both agent IDs in the message and say which command brings the log and the manifest back
-in line.
-
-**Source:** claude-opus-5 — adversarial code review of the overnight QC passes, 2026-09-14.
-
----
-
-<a id="ki-78"></a>
-
-## KI-78 — Index rows are not bound to their section
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def index_rows(`
-
-### What Happens
-
-`index_rows` finds a KI row anywhere in ROADMAP.md, so a known-issue row under the Enhancements
-heading reconciles.
-
-### Example Scenario
-
-A KI row pasted into the Enhancements table passes `check`.
-
-### Notes For A Fix
-
-Read rows per section, and refuse a row whose prefix does not belong to its section's table.
-
-**Source:** gpt-6.2-astra:high — phase review pass 1, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-83"></a>
-
-## KI-83 — The name check misses multi-line reference definitions and counts test fixtures as scripts
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [name_check.py](../skills/project-docs/name_check.py) — `REFDEF_LABEL = re.compile(`
-
-### What Happens
-
-A reference definition whose destination is on the next line is not read, so its uses are reported. Bare script names resolve against every tracked file, test fixtures included, and a name with two matches leaves the line's lone flags unchecked.
-
-### Example Scenario
-
-`[guide]:` followed by an indented `guide.md` line reports `[guide]` as undefined.
-
-### Notes For A Fix
-
-Join a definition with its continuation line; leave fixture folders out of the basename map.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-85"></a>
-
-## KI-85 — The release test reads only plain X.Y.Z headings
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [test_plugin_name.py](../tests/test_plugin_name.py) — `class ReleaseVersionTest`
-
-### What Happens
-
-A pre-release heading such as `## [2.2.0-rc.1]` is skipped, so the test compares the manifest with the release below it.
-
-### Example Scenario
-
-plugin.json keeps 2.1.0 while CHANGELOG prepares 2.2.0-rc.1; the test passes.
-
-### Notes For A Fix
-
-Read the first heading that is not `[Unreleased]` and compare its full version.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 2, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-89"></a>
-
-## KI-89 — Progress calls a finished Gemini attempt running when its answer could not be moved
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [progress.sh](../skills/external-review/progress.sh) — `A final state is authoritative`
-
-### What Happens
-
-When the move of a finished answer fails, the loop still writes `done`, and progress, which treats only failed, cut-off and unavailable as final for a `.part`, reports it running. An earlier attempt that left only an `unavailable` state is not marked superseded.
-
-### Example Scenario
-
-A full disk fails the move after a complete answer; the update keeps saying running.
-
-### Notes For A Fix
-
-Write `done` only after the move succeeds, treat `done` with a `.part` as missing evidence, and apply supersession to state-only attempts.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 3, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-96"></a>
-
-## KI-96 — The Gemini prompt measurement can still accept a count it should refuse
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `# fence: gemini-loop`
-
-### What Happens
-
-The loop does not set `pipefail`, so a failed producer before a successful `wc` still gives a count, and removing all whitespace turns two fields such as `1 2` into `12`. The precheck example reports a failed measurement through `echo`, which succeeds.
-
-### Example Scenario
-
-A `wc` shim that prints `1 2` lets a prompt through as 12 bytes.
-
-### Notes For A Fix
-
-Measure in one checked step that requires every stage to succeed and exactly one decimal field, and use it in both places. The comment explaining pipeline status is an ENH-32 case.
-
-**Source:** gpt-6.2-astra:high — phase review pass 6, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-91"></a>
-
-## KI-91 — Init and close can lose their caller's signal handler while registering their own
-
-**Severity:** Low
-**Likelihood:** Rare
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def cmd_init(`
-
-### What Happens
-
-A signal delivered between installing a handler and saving the one it replaced leaves `init`'s or `close`'s handler installed in a caller that imported it; both register handlers the same way.
-
-### Example Scenario
-
-A test harness imports `roadmap.py`, sends SIGINT during `cmd_init`, and keeps a handler that raises.
-
-### Notes For A Fix
-
-Block the managed signals while registering and recording, then restore the caller's mask.
-
-**Source:** gpt-6.2-astra:high, gemini-4-carbon-high — phase review pass 3, dependable-helpers phase, 2026-11-23.
-
----
-
-<a id="ki-102"></a>
-
-## KI-102 — An empty Likelihood reads the Path line below it as its value
-
-**Severity:** Low
+**Severity:** High
 **Likelihood:** Rare
 **Path:** Unusual Input
 **Area:** Code
-**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `val = spelled(match[1].strip()) if match else ""`
+**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def declares_dependencies(`
 
 ### What Happens
 
-The rated fields are read with `\s*` after the label, which crosses a line break. The template now puts `**Path:**` on the line after Likelihood, so a blank Likelihood takes the Path line as its value.
+A grouped entry: `dependency-scan.py`.
+
+- An unrelated lockfile can count as coverage, and invalid or conditional requirement lines
+  read as verified pins. Source: gpt-6.2-sol:high (sol-28, sol-29), gemini-4-neon-high
+  (neon-c7-6).
+- A scanner error can stop the scan before any report, `osv-scanner.toml` is parsed by regex,
+  and case-insensitive paths can collide on macOS. Source: gpt-6.2-sol:high (sol-30),
+  gemini-4-neon-high (neon-c7-5, neon-c7-9, neon-c7-10).
+- This was KI-77, KI-81, KI-84, KI-87, KI-92, KI-93 and KI-94, found again by class.
 
 ### Steps To Reproduce
 
-1. Fill the KI template's sample entry, leave `**Likelihood:**` blank, and set `**Path:** Happy Path` below it.
-2. Run `roadmap.py check`.
-3. It reports `unknown Likelihood: KI-01 (**Path:** Happy Path)`. It should say the Likelihood is empty.
+1. In a fixture, add `requirements.txt` with `requests>=2 ; python_version<"3.8"`.
+2. Run the scan: the line reads as a pinned, verified requirement.
 
 ### Example Scenario
 
-Someone filing a known issue in a hurry is pointed at the wrong field.
+These repositories have no lockfiles today, so the scan reports gaps, not false coverage. A
+repository with a Python lockfile in a subfolder would see it.
 
 ### Notes For A Fix
 
-Read the rated fields with `[ \t]*`, as the optional fields already are, keeping the whole-body search the existing roadmaps rely on.
+Tie each lockfile to the manifest beside it, and parse requirements with `packaging` rules or
+report them as gaps.
 
-**Source:** `/code-review high` — phase end, review-triage phase, 2026-11-26. Path, Area and steps supplied by the triager.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-120"></a>
+<a id="ki-155"></a>
 
-## KI-120 — Two blocking sets of ratings leave a merged row's filing open
+## KI-155 — The roadmap check and the name check misparse some Markdown
 
-**Severity:** Low
+**Severity:** High
 **Likelihood:** Rare
 **Path:** Unusual Input
+**Area:** Code
+**Where:** [name_check.py](../skills/project-docs/name_check.py) — `def check_command(`
+
+### What Happens
+
+A grouped entry: `roadmap.py` and `name_check.py`.
+
+- `roadmap.py check` can accept an index row in the wrong section, a remote-only citation, or a
+  title with an escaped pipe misread; `init` can report success on an unusable path. Source:
+  gpt-6.2-sol:high (sol-31, sol-33, sol-34), gemini-4-neon-high (neon-c10-3, neon-c10-10 to
+  neon-c10-17). This was KI-78, KI-79, KI-85, KI-88, KI-91, KI-102 and KI-109.
+- The name check misses interpreter options such as `-I`, lone flags, deleted folders and some
+  encoded names, and HTML comments or blockquotes can hide text from it. Source:
+  gpt-6.2-sol:high (sol-35, sol-36), gemini-4-neon-high (neon-c10-1, neon-c10-2, neon-c10-4 to
+  neon-c10-9, neon-c10-18). This was KI-82 and KI-83.
+
+### Steps To Reproduce
+
+1. In a fixture repository, write a doc line `python3 -I scripts/gone.py` in backticks.
+2. Run the name check: it reports nothing, though `scripts/gone.py` does not exist.
+
+### Example Scenario
+
+A renamed helper stays named in a doc, and the check that exists to catch it is silent.
+
+### Notes For A Fix
+
+Skip interpreter options before reading the script name, and parse Markdown once, shared by both
+helpers (KI-160).
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-156"></a>
+
+## KI-156 — The §4 prune skips the merged phase branch you are on
+
+**Severity:** Medium
+**Likelihood:** Almost Always
+**Path:** Happy Path
 **Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `else the set that decided a blocking disposition`
+**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `# fence: prune`
 
 ### What Happens
 
-A filed merged row takes the set that decided a blocking disposition. When both reviewers' sets block and you then file the row at the gate, both decided it, and the rule does not say which to take.
+The prune step deletes local branches whose upstream is gone, except the one checked out
+(`[ "refs/heads/$b" != "$CURRENT" ]`). Nothing in §4 switches off the phase branch first, so
+the branch just merged is the one checked out, and it is never deleted.
 
 ### Steps To Reproduce
 
-1. Merge two confirmed reports rated High · Happy Path · Rare and High · Unusual Input · Almost Always; both block.
-2. At the gate, file the row instead of fixing it.
-3. Two sets qualify. The rule should choose one, for example by the same Severity, Likelihood and Path order.
+1. Finish a phase through §4 on its branch, as written.
+2. The phase branch is still in `git branch` afterwards.
 
 ### Example Scenario
 
-Two agents file the same row with different ratings.
+Every merged phase leaves its local branch behind, and the next phase start must step around it.
 
 ### Notes For A Fix
 
-Apply the Severity, then Likelihood, then Path order to the qualifying sets too. (The Path order itself is stated in the Path column rule.)
+Before the prune, switch to the default branch and fast-forward it to `origin`. Fix with
+KI-149, in one phase-workflow PR; the fence is run by `phase-git.bats`, so test first there.
 
-**Source:** gemini-4-neon-high — phase review pass 5, review-triage phase, 2026-11-27.
+**Source:** gemini-4-neon-high (neon-c7-1) — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-141"></a>
+<a id="ki-157"></a>
 
-## KI-141 — The signed-bookkeeping test misses signature text in the printed patch
+## KI-157 — The phase record stays "in flight" on the default branch after the merge
 
-**Severity:** Low
+**Severity:** Medium
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Docs
+**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `When no phase is in flight its body is the single line`
+
+### What Happens
+
+§2 says the record's body is `No phase in flight.` between phases, but nothing resets it: the
+record is committed on the phase branch, merged with it, and §4 needs it until the tag is
+pushed. Every repository's default branch kept the last phase's record until this reset.
+
+### Steps To Reproduce
+
+1. Finish any phase through §4.
+2. `git show origin/main:docs/PHASE_RECORD.md` still names the merged phase.
+
+### Example Scenario
+
+The next session reads the record and believes a merged phase is still in flight.
+
+### Notes For A Fix
+
+The default branch is protected, so the reset cannot be a direct commit. Either reset it in the
+phase's last commit and have §4 read the recorded values from that commit's parent, or say
+that the next phase start overwrites it and drop the between-phases rule. Decide with the user.
+
+**Source:** gpt-6.2-sol:high (sol-22), gemini-4-neon-high (neon-c7-11) — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-158"></a>
+
+## KI-158 — The --strongest flag switches both reviewers when the user asks for one
+
+**Severity:** Medium
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [SKILL.md](../skills/external-review/SKILL.md) — `STRONGEST=""`
+
+### What Happens
+
+The discovery block has one `STRONGEST` variable, passed to both ladders, so asking for Astra
+on one review also moves Gemini to Carbon.
+
+### Steps To Reproduce
+
+1. Set `STRONGEST=--strongest` for a review where the user asked for Astra only.
+2. Both ladders put their strongest family first.
+
+### Example Scenario
+
+A request for Astra spends Carbon's usage, which runs out, on a review that did not ask for it.
+
+### Notes For A Fix
+
+One variable per reviewer, `CODEX_STRONGEST` and `GEMINI_STRONGEST`, and the text that sets
+each. Test the fence with only one set.
+
+**Source:** gpt-6.2-sol:high (sol-10) — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-159"></a>
+
+## KI-159 — Edge cases in the review loops, preflight and progress.sh
+
+**Severity:** Medium
 **Likelihood:** Rare
 **Path:** Unusual Input
+**Area:** Code
+**Where:** [progress.sh](../skills/external-review/progress.sh) — `mins() {`
+
+### What Happens
+
+A grouped entry.
+
+- The loops accept any non-empty answer as done, and the fallback can downshift on a diagnostic
+  that is not about availability. Source: gpt-6.2-sol:high (sol-8, sol-9),
+  gemini-4-neon-high (neon-c5-3, neon-c5-13). This was KI-76 and KI-89.
+- `progress.sh` breaks on Linux, where `stat -f %m` succeeds with other output, and can miss an
+  active Codex run or credit a stale answer. Source: gpt-6.2-sol:high (sol-11, sol-12),
+  gemini-4-neon-high (neon-c6-1, neon-c6-2, neon-c6-3). This was KI-96 and KI-116.
+- The no-reviewer instructions disagree, stale `.start` files survive a retry, the failure
+  probe has no deadline, `deadline.py` has a signal race, and long version numbers sort wrongly.
+  Source: gpt-6.2-sol:high (sol-13), gemini-4-neon-high (neon-c5-7, neon-c5-9, neon-c5-10,
+  neon-c5-16, neon-c5-17, neon-c5-18).
+
+### Steps To Reproduce
+
+1. On Linux, start a review and run `progress.sh`.
+2. It fails with an arithmetic error.
+
+### Example Scenario
+
+Reviews run on macOS today, so the Linux members wait for a machine that needs them.
+
+### Notes For A Fix
+
+Choose the `stat` form by testing for GNU once; treat only the reviewer's own error lines as
+availability errors.
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-160"></a>
+
+## KI-160 — Fences and Markdown structure are parsed in several places
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [fence.py](../tests/fence.py) — `def fence(`
+
+### What Happens
+
+`tests/fence.py`, `test_skill_text.py`'s `section()`, `roadmap.py` and `name_check.py` each parse
+fences or headings their own way, and they already disagree on nested fences and `#` inside a
+fence. Source: gpt-6.2-sol:high (sol-45), gemini-4-neon-high (neon-c11-2, neon-c12-3).
+
+### Steps To Reproduce
+
+1. Put a four-backtick example holding a three-backtick fence in a SKILL.md.
+2. `fence()` reads the inner fence as the end of the outer one.
+
+### Example Scenario
+
+A new skill example breaks a text test for a reason unrelated to its content.
+
+### Notes For A Fix
+
+One small parser, imported by the rest; this repository already has three callers.
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-161"></a>
+
+## KI-161 — Doc drift in ARCHITECTURE.md and phase-workflow
+
+**Severity:** Low
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Docs
+**Where:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+### What Happens
+
+A grouped entry.
+
+- ARCHITECTURE.md's External tools omit the Codex read-isolation caveat and `osv-scanner`, its
+  module table breaks design-review's Direction rule, and its diagram has two crossings and
+  unused machinery. Source: gpt-6.2-sol:high (sol-46), gemini-4-neon-high (neon-c1-1,
+  neon-c1-2, neon-c1-6, neon-c1-7, neon-c1-8, neon-c1-11).
+- phase-workflow teaches standard tool commands where it should state policy, and
+  external-review documents a dirty-tree fallback `codex-root.sh` makes impossible and a
+  do-not-read list shorter than `capture.sh`'s. Source: gpt-6.2-sol:high (sol-47),
+  gemini-4-neon-high (neon-c7-12, neon-c5-5, neon-c5-8).
+
+### Steps To Reproduce
+
+1. Compare ARCHITECTURE.md's "External tools" with README's tools table: `osv-scanner` is only
+   in the README.
+
+### Example Scenario
+
+A reader learns the system from ARCHITECTURE.md and misses a required tool.
+
+### Notes For A Fix
+
+Fix in the next phase's documentation pass, which reads these files in full.
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-162"></a>
+
+## KI-162 — Gaps in the dev-skills test suites
+
+**Severity:** Low
+**Likelihood:** Likely
+**Path:** Happy Path
 **Area:** Tests
-**Where:** [phase-git.bats](../skills/phase-workflow/tests/phase-git.bats) — `after review: signed bookkeeping passes with signature display enabled`
+**Where:** [capture.bats](../skills/external-review/tests/capture.bats) — `repo: a filename containing a newline is counted once`
 
 ### What Happens
 
-Removing `--no-show-signature` from the patch log, and only there, leaves the test green: it checks that the patch appears, not that signature text does not. The wording test still catches the removal.
+A grouped entry: tests that pass with the behaviour they name removed, and suites that miss
+production boundaries.
+
+- external-review: dead canaries and constant assertions in `capture.bats`, `codex-ladder.bats`,
+  `codex-root.bats` and `preflight.bats`. Source: gemini-4-neon-high (neon-c6-8 to neon-c6-15).
+- phase-workflow: vacuous `dependency-scan.bats` and `bats-assertions.bats` cases, a broken
+  restore test and tautological `grep -qv` checks. Source: gemini-4-neon-high (neon-c8-14 to
+  neon-c8-18, neon-c9-6 to neon-c9-9).
+- project-docs and the repository tests: brittle line numbers, leftover debug, bare status
+  checks, and verbatim prose locks. Source: gemini-4-neon-high (neon-c10-19, neon-c11-1,
+  neon-c11-3 to neon-c11-11, neon-c12-1, neon-c12-2, neon-c12-4 to neon-c12-11).
+- Named regression tests that pass with their check removed, and stubs that cannot represent
+  production boundaries. Source: gpt-6.2-sol:high (sol-49, sol-50). This was KI-141 and KI-147.
 
 ### Steps To Reproduce
 
-1. Remove `--no-show-signature` from the fence's `git log -p`.
-2. Run the signed-bookkeeping test.
-3. It passes. It should fail.
+1. Make `capture.sh` count lines with `wc -l` instead of NUL-separated names.
+2. Run `bats skills/external-review/tests/capture.bats`: the test named above still passes.
 
 ### Example Scenario
 
-The behavioural test does not pin one of the two flags it covers.
+A regression ships with a green suite and a test whose name says it is covered.
 
 ### Notes For A Fix
 
-Assert the output holds no signature line.
+Fix each test when its area is next open, with a mutation run as its red evidence.
 
-**Source:** gemini-4-neon-high (Low, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
 
 ---
 
-<a id="ki-142"></a>
+<a id="ki-163"></a>
 
-## KI-142 — The per-pass severity and kind counts have no rule for a split finding
+## KI-163 — Review-record rules leave some rows ambiguous
 
 **Severity:** Low
 **Likelihood:** Rare
 **Path:** Unusual Input
 **Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `Count rows in disposition tallies and note each split.`
+**Where:** [SKILL.md](../skills/external-review/SKILL.md) — `### Disposition vocabulary — *phase / repo* mode`
 
 ### What Happens
 
-The trend counts base IDs and disposition tallies count rows. The per-pass block's counts by severity, of findings in earlier fixes, and of documentation drift say neither, so halves with different severities or kinds can be counted either way.
+A grouped entry: duplicates, confidence-check bugs and partly confirmed rows have no clear
+disposition, and §3 and §4 disagree on how `APPROVED_SHA` is carried. Source:
+gpt-6.2-sol:high (sol-48), gemini-4-neon-high (neon-c7-3). This was KI-119, KI-120, KI-121,
+KI-130, KI-142 and KI-143, found again by class.
 
 ### Steps To Reproduce
 
-1. Split a finding into a Low document half and a High code half.
-2. Write the pass's block.
-3. Nothing says whether it counts once or twice, or at which severity.
+1. Triage a pass where one finding duplicates a row from an earlier pass.
+2. No disposition in the vocabulary fits it exactly.
 
 ### Example Scenario
 
-Two triagers write different counts for the same pass.
+Two triagers file the same duplicate two different ways.
 
 ### Notes For A Fix
 
-Say the per-pass counts follow the disposition tallies: rows, noting each split.
+Add the missing cases to the vocabulary when the review-record rules are next open.
 
-**Source:** gemini-4-neon-high (Low, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-143"></a>
-
-## KI-143 — The gate's land-by-default rule misses a pass whose only blocker was a document fix
-
-**Severity:** Low
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Docs
-**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `After a complete pass with no blocking finding, recommend landing by default.`
-
-### What Happens
-
-The loop stops on a pass whose only blocking rows are document fixes, as if it had none. The gate's recommendation rule names only a pass with no blocking finding, so read literally it does not cover that pass.
-
-### Steps To Reproduce
-
-1. Finish a pass whose only blocking row is a document fix, and make the fix.
-2. Read the gate's recommendation rule.
-3. It does not say to recommend landing. It should.
-
-### Example Scenario
-
-The recommendation default does not apply where the stop rule says the pass is clean.
-
-### Notes For A Fix
-
-Write `no blocking finding other than a document fix`, as the stop rule does.
-
-**Source:** gemini-4-neon-high (Low, Rare) — phase review pass 12, review-triage phase, 2026-11-27.
-
----
-
-<a id="ki-147"></a>
-
-## KI-147 — The drawio-name and manifest tests miss some regressions
-
-**Severity:** Low
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Tests
-**Where:** [test_plugin_name.py](../tests/test_plugin_name.py) — `def test_drawio_is_named_as_the_plugin_skill(self):`
-
-### What Happens
-
-The name test reads a hand-picked file list and matches the banned phrases with literal spaces, so a new doc, a phrase wrapped across lines, or a bare `` `drawio` `` elsewhere passes. The manifest tests check only the first marketplace entry, and the validation test skips without `claude`, so a machine without it checks nothing.
-
-### Steps To Reproduce
-
-1. Wrap `` `drawio` `` and `skill` onto two lines in design-review's SKILL.md.
-2. Run the test.
-3. It passes. It should fail.
-
-### Example Scenario
-
-A stale name slips back into a skill with the suite green.
-
-### Notes For A Fix
-
-Scan tracked Markdown like `files_naming()` does, with `\s+` between words; check every marketplace entry; add a structural check of both manifests that runs without `claude`.
-
-**Source:** gemini-4-neon-high — plugins-from-account phase review pass 1, 2026-11-28.
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
