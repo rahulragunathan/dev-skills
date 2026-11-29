@@ -31,6 +31,9 @@ ASSERTION_PATTERNS = {
     "[[ ]]": re.compile(r"^\[\[(?:\s|$)"),
 }
 EXPLICIT_FAILURE = re.compile(r"\]\]\s*\|\|\s*false$")
+# `[[ ]] || { echo ...; false; }` fails the test too. The parser splits the handler at its
+# semicolons, so this is matched on the whole line, and marks the line's assertion final.
+EXPLICIT_HANDLER = re.compile(r"\]\]\s*\|\|\s*\{.*;\s*false\s*;?\s*\}$")
 
 # Consume quoted strings and escapes before interpreting shell punctuation.
 # This keeps quoted semicolons and heredoc-looking text inside their command.
@@ -90,13 +93,13 @@ def test_rows(name: str, body: list[tuple[int, str]]) -> list[tuple[int, str, st
             line = previous + line
         continued = line.endswith("\\")
         logical_body.append((number, line[:-1] if continued else line))
-    commands = [(number, command) for number, line in logical_body
-                for command in split_commands(line)[0]]
+    commands = [(number, command, EXPLICIT_HANDLER.search(line.strip()) is not None)
+                for number, line in logical_body for command in split_commands(line)[0]]
     if commands and commands[-1][1] == "}":
         commands = commands[:-1]
-    return [(number, name, "final" if index == len(commands) - 1
+    return [(number, name, "final" if index == len(commands) - 1 or handled
              or EXPLICIT_FAILURE.search(command) else "mid")
-            for index, (number, command) in enumerate(commands)
+            for index, (number, command, handled) in enumerate(commands)
             if any(pattern.match(command) for pattern in ASSERTION_PATTERNS.values())]
 
 

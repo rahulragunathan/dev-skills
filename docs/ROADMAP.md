@@ -27,7 +27,7 @@ reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
 ## Status
 
-The four skills are in daily use. Next are fixes to phase-workflow (KI-149, KI-156, KI-157) and
+The four skills are in daily use. Next are fixes to phase-workflow (KI-157) and
 external-review (KI-158), then the design-review stage, which owns KI-151, then Codex support
 (KI-150, ENH-47). The rest is grouped edge cases.
 
@@ -38,14 +38,12 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
-| [KI-149](KNOWN_ISSUES.md#ki-149) | The Bats assertion gate prints 14 on this repository, where it requires 0 | Almost Always | High |
 | [KI-150](KNOWN_ISSUES.md#ki-150) | Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set | Almost Always | High |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-152](KNOWN_ISSUES.md#ki-152) | Edge cases in capture.sh and codex-root.sh | Rare | High |
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |
 | [KI-154](KNOWN_ISSUES.md#ki-154) | The dependency scan can report coverage it does not have | Rare | High |
 | [KI-155](KNOWN_ISSUES.md#ki-155) | The roadmap check and the name check misparse some Markdown | Rare | High |
-| [KI-156](KNOWN_ISSUES.md#ki-156) | The §4 prune skips the merged phase branch you are on | Almost Always | Medium |
 | [KI-157](KNOWN_ISSUES.md#ki-157) | The phase record stays "in flight" on the default branch after the merge | Almost Always | Medium |
 | [KI-158](KNOWN_ISSUES.md#ki-158) | The --strongest flag switches both reviewers when the user asks for one | Likely | Medium |
 | [KI-159](KNOWN_ISSUES.md#ki-159) | Edge cases in the review loops, preflight and progress.sh | Rare | Medium |

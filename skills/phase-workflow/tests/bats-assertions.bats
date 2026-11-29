@@ -122,3 +122,22 @@ setup() {
   [[ "$output" == *"no-such-file.bats"* ]] || false
   [ "$(printf '%s\n' "$output" | grep -cx '[0-9][0-9]*')" = 0 ]
 }
+
+# Fails if an assertion whose `|| { ...; false; }` handler fails the test is
+# reported `mid` because the parser splits the handler at its semicolons (KI-149).
+@test "an assertion with a handler that ends in false is final" {
+  grep -q 'false; }' "$FIX/handler.bats"
+  run python3 -I "$SCRIPT" "$FIX/handler.bats"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | awk -F'\t' '$3=="handler ends in false" && $4=="final"' | grep -q .
+  printf '%s\n' "$output" | awk -F'\t' '$3=="handler without false" && $4=="mid"' | grep -q .
+}
+
+# Fails if this repository's own suites hold a mid-test [[ ]] that cannot fail
+# its test, which stops every phase here at the gate (KI-149).
+@test "this repository's suites have no mid-test assertions" {
+  root="$BATS_TEST_DIRNAME/../../.."
+  run python3 -I "$SCRIPT" --count-mid "$root"/skills/*/tests/*.bats
+  [ "$status" -eq 0 ]
+  [ "$output" = 0 ]
+}

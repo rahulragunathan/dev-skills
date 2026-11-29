@@ -124,44 +124,6 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
-<a id="ki-149"></a>
-
-## KI-149 — The Bats assertion gate prints 14 on this repository, where it requires 0
-
-**Severity:** High
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Code
-**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `--count-mid skills/*/tests/*.bats`
-
-### What Happens
-
-phase-workflow's Bats gate counts mid-test assertions that do not fail the test under `set -e`
-rules, and the phase stops unless the count is 0. On this repository it prints 14: 11 bare
-assertions in `external-review/tests/progress.bats`, and 3 in `phase-git.bats` that do fail
-properly but that `bats_assertions.py` splits wrongly at a handler's semicolons. Every
-phase of this repository stops at this gate.
-
-### Steps To Reproduce
-
-1. From this repository's root, run the gate's command:
-   `python3 -I skills/phase-workflow/bats_assertions.py --count-mid skills/*/tests/*.bats`.
-2. It prints 14.
-
-### Example Scenario
-
-The next phase here reaches step 3 of its retrospective and cannot pass the gate without
-first fixing tests it did not touch.
-
-### Notes For A Fix
-
-Fix the parser so a `|| { …; }` handler counts as one command, then add `|| false` to the 11
-real ones. Test first: a fixture with each shape, and the repository's own count pinned at 0.
-
-**Source:** gpt-6.2-sol:high (sol-27), gemini-4-neon-high (neon-c7-2, neon-c7-8, neon-c7-15) — repo review, roadmap reset 2026-11-29.
-
----
-
 <a id="ki-150"></a>
 
 ## KI-150 — Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set
@@ -413,40 +375,6 @@ Skip interpreter options before reading the script name, and parse Markdown once
 helpers (KI-160).
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
-<a id="ki-156"></a>
-
-## KI-156 — The §4 prune skips the merged phase branch you are on
-
-**Severity:** Medium
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Docs
-**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `# fence: prune`
-
-### What Happens
-
-The prune step deletes local branches whose upstream is gone, except the one checked out
-(`[ "refs/heads/$b" != "$CURRENT" ]`). Nothing in §4 switches off the phase branch first, so
-the branch just merged is the one checked out, and it is never deleted.
-
-### Steps To Reproduce
-
-1. Finish a phase through §4 on its branch, as written.
-2. The phase branch is still in `git branch` afterwards.
-
-### Example Scenario
-
-Every merged phase leaves its local branch behind, and the next phase start must step around it.
-
-### Notes For A Fix
-
-Before the prune, switch to the default branch and fast-forward it to `origin`. Fix with
-KI-149, in one phase-workflow PR; the fence is run by `phase-git.bats`, so test first there.
-
-**Source:** gemini-4-neon-high (neon-c7-1) — repo review, roadmap reset 2026-11-29.
 
 ---
 
