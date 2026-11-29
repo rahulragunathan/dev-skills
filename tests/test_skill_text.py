@@ -84,7 +84,7 @@ class FenceMarkerTest(unittest.TestCase):
     REQUIRED = {
         "external-review": {"ladder-wrappers", "discovery", "codex-loop", "gemini-loop", "probe", "failure-probe"},
         "phase-workflow": {"first-push", "after-review", "record-check", "gate", "publish-record", "release-tag",
-                           "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan"},
+                           "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan", "record-reset"},
         "project-docs": {"roadmap-close"},
     }
 
@@ -871,6 +871,15 @@ class StrongestPerReviewerTest(unittest.TestCase):
         self.assertIn("$CODEX_STRONGEST", codex)
         self.assertIn("$GEMINI_STRONGEST", gemini)
         self.assertNotRegex(code, r"\$STRONGEST\b")
+
+
+class PhaseRecordResetTest(unittest.TestCase):
+    """The merged record reads No phase in flight.; §4 reads the values from the parent (KI-157)."""
+
+    def test_section_four_reads_the_record_from_the_approved_heads_parent(self):
+        # Fails if a resumed §4 reads the reset record at the approved head, which holds no values.
+        four = flat(PW.read_text()).split("## 4. Post-sign-off merge cycle")[1]
+        self.assertIn('git show "${APPROVED_SHA}^:docs/PHASE_RECORD.md"', four)
 
 if __name__ == "__main__":
     unittest.main()
