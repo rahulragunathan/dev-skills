@@ -378,6 +378,29 @@ Use one finished phase diff with a known set of confirmed findings, so recall ca
 
 ---
 
+<a id="enh-47"></a>
+
+## ENH-47 — Let Claude be the external reviewer when Codex or Gemini runs the workflow
+
+**Priority:** Medium · **Effort:** ~1 day
+**Where:** [external-review/SKILL.md](../skills/external-review/SKILL.md) — `Independence follows the diff's author` · **Regression Net:** `skills/external-review/tests/preflight.bats`
+
+### What It Is
+
+external-review always calls the `codex` and `agy` CLIs. Run from Codex or Antigravity, the harness's own model is one of those two, so a phase driven there gets one independent reviewer at most. Make the reviewer set depend on the harness: the two models that are not running the session review, with Claude through `claude -p` as one of them. A `--self` option names the running harness, so its model is left out.
+
+### Why It Matters
+
+Codex and Antigravity setup comes next, and they will run phases with this skill. Without the change, every phase run there ends with partial coverage at best.
+
+### Notes For The Work
+
+Follow `claude -p`'s print-mode contract, as the Gemini loop does for `agy -p`: inline the material, say it must not use tools, and pin the model and effort. The ladder, coverage and authorship rules stay as they are; only the reviewer list changes. KI-60 (helpers need `CLAUDE_PLUGIN_ROOT`, which a Codex install does not set) blocks running the skill from Codex at all, so fix it first or in the same change.
+
+**Source:** the user — programme step 6b (reviewer-neutral external review), filed 2026-11-29.
+
+---
+
 <a id="enh-39"></a>
 
 ## ENH-39 — Make the tests pass 3 found weak fail for their named reason
