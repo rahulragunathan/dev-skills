@@ -805,5 +805,39 @@ class ShorterLoopTest(unittest.TestCase):
         self.assertIn("After a complete pass with no blocking finding, recommend landing by default", self.gate)
 
 
+class FilingBarTest(unittest.TestCase):
+    """Below-the-bar known issues are filed as grouped entries, not one entry per finding."""
+
+    def setUp(self):
+        er = ER.read_text()
+        # A missing section reads as empty, so each test fails on its own assertion.
+        self.bar = flat(section(er, "### The filing bar")) if "### The filing bar\n" in er else ""
+        self.er = flat(er)
+        self.ki = flat((KI_TEMPLATE_DIR / "KNOWN_ISSUES-template.md").read_text())
+
+    def test_the_bar_is_defined_by_ratings(self):
+        # Fails if the filing bar is missing or does not say which ratings put a row above it.
+        self.assertIn("Severity is Medium or higher and its Likelihood is Likely or Almost Always", self.bar)
+
+    def test_below_bar_rows_join_a_grouped_entry(self):
+        # Fails if a below-the-bar row may still get an entry of its own.
+        self.assertIn("Below the bar, rows are filed as grouped entries", self.bar)
+        self.assertIn("joins an open grouped entry that already covers its unit and kind", self.bar)
+
+    def test_reviewers_still_report_each_defect(self):
+        # Fails if grouping leaks into what the reviewers are asked to return.
+        self.assertIn("The reviewers are not asked to group", self.bar)
+
+    def test_filed_disposition_points_to_the_bar(self):
+        # Fails if the `Filed` disposition files every row as its own entry.
+        filed = self.er.split("- `Filed …` —")[1].split("- `Confirmed: Accepted")[0]
+        self.assertIn("[the filing bar](#the-filing-bar)", filed)
+
+    def test_ki_template_gives_the_grouped_entry_shape(self):
+        # Fails if the KI template gives no shape for a grouped entry.
+        self.assertIn("**A grouped entry**", self.ki)
+        self.assertIn("rated by its most severe member", self.ki)
+
+
 if __name__ == "__main__":
     unittest.main()
