@@ -691,6 +691,24 @@ It applies in phase and repo mode, to every row whose Verdict is `Confirmed` or 
 | High | External Interference | Rare | No |
 | Critical | Unusual Input | Likely | Yes |
 
+### Filing deferred known issues
+
+Every confirmed known issue that does not block, and that you defer, is filed. Its ratings
+decide how:
+
+- **Its own entry** when its Severity is Medium or higher **and** its Likelihood is Likely or
+  Almost Always.
+- **A grouped entry** otherwise: one `KI-nn` per unit and kind of defect, such as edge cases in
+  one helper or gaps in one test suite, in the shape the `KNOWN_ISSUES` template gives. The
+  issue joins an open grouped entry that already covers its unit and kind, or starts one if
+  none exists.
+
+Judge each reviewer's ratings on their own, as the blocking rule does, and use your verified
+ratings where you have them. The issue's Disposition names the entry it went to (`Filed KI-14`),
+so the findings table keeps one row per finding while the roadmap keeps one entry per group. The
+reviewers are not asked to group: they still report one finding per defect. This applies in
+every mode, and to known issues only.
+
 ### Disposition vocabulary — *plan* mode
 
 `Incorporated — <where>` | `Already Covered — <where>` | `Filed KI-nn / ENH-nn / UNK-nn` | `Recorded Only: No Roadmap Files` | `Not Incorporated` (Verdict `Rejected`).
@@ -707,7 +725,7 @@ A valid finding that is out of scope for this phase is **kept, not dropped**. Wh
 
 - `Fixed In Phase` — the whole row is fixed: a blocking row, fixed on the branch, with a failing test written first, or a document fix, which has its own evidence ([below](#the-loop)).
 - `Unfixed Blocker` — *not fixed.* A blocking row that waits for the user: from the pass the loop stopped on, from an incomplete pass whose retry is pending, or from a repo review, which has no loop. The loop stops before fixing its last pass's findings, since every fix but a document fix needs another review pass, so the row reaches the gate unfixed and the user decides: fix it, which costs another pass, or file it.
-- `Filed …` — valid and not blocking, filed through `project-docs` as a rated entry with its ROADMAP pointer row. Only where the repository has all four roadmap files; run `roadmap.py check` after filing, and fix any drift it reports. A `docs/ROADMAP.md` of another shape is the project's own document, not consent to file.
+- `Filed …` — valid and not blocking, filed through `project-docs` as a rated entry with its ROADMAP pointer row: an entry of its own or a grouped entry, as [Filing deferred known issues](#filing-deferred-known-issues) decides. Only where the repository has all four roadmap files; run `roadmap.py check` after filing, and fix any drift it reports. A `docs/ROADMAP.md` of another shape is the project's own document, not consent to file.
 - `Confirmed: Accepted, No Work Planned` — valid, and accepted as it is: nothing will be built and nothing is filed. Its note says why.
 - `Recorded Only: No Roadmap Files` — valid and not blocking, in a repository without the four roadmap files, which the skills never create unasked. The review record is where it stays.
 - `Rejected` — failed verification. It is a real disposition, not a gap: it produces no artifact, and forcing it into the roadmap would pollute it.

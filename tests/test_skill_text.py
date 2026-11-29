@@ -805,5 +805,45 @@ class ShorterLoopTest(unittest.TestCase):
         self.assertIn("After a complete pass with no blocking finding, recommend landing by default", self.gate)
 
 
+class FilingDeferredTest(unittest.TestCase):
+    """Deferred known issues: their ratings decide own entry or grouped entry."""
+
+    HEADING = "### Filing deferred known issues"
+
+    def setUp(self):
+        er = ER.read_text()
+        # A missing section reads as empty, so each test fails on its own assertion.
+        self.rule = flat(section(er, self.HEADING)) if self.HEADING + "\n" in er else ""
+        self.er = flat(er)
+        self.ki = flat((KI_TEMPLATE_DIR / "KNOWN_ISSUES-template.md").read_text())
+
+    def test_every_deferred_issue_is_filed(self):
+        # Fails if the rule reads as a bar on whether an issue is filed at all.
+        self.assertIn("Every confirmed known issue that does not block, and that you defer, is filed", self.rule)
+
+    def test_own_entry_needs_both_ratings(self):
+        # Fails if either rating alone earns an entry of its own.
+        self.assertIn("Severity is Medium or higher **and** its Likelihood is Likely or Almost Always", self.rule)
+
+    def test_the_rest_join_a_grouped_entry(self):
+        # Fails if an issue below that may still get an entry of its own.
+        self.assertIn("**A grouped entry** otherwise", self.rule)
+        self.assertIn("joins an open grouped entry that already covers its unit and kind", self.rule)
+
+    def test_reviewers_still_report_each_defect(self):
+        # Fails if grouping leaks into what the reviewers are asked to return.
+        self.assertIn("The reviewers are not asked to group", self.rule)
+
+    def test_filed_disposition_points_to_the_rule(self):
+        # Fails if the `Filed` disposition files every row as its own entry.
+        filed = self.er.split("- `Filed …` —")[1].split("- `Confirmed: Accepted")[0]
+        self.assertIn("[Filing deferred known issues](#filing-deferred-known-issues)", filed)
+
+    def test_ki_template_gives_the_grouped_entry_shape(self):
+        # Fails if the KI template gives no shape for a grouped entry.
+        self.assertIn("**A grouped entry**", self.ki)
+        self.assertIn("rated by its most severe member", self.ki)
+
+
 if __name__ == "__main__":
     unittest.main()
