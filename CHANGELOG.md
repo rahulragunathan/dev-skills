@@ -10,6 +10,14 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.4] - 2026-11-29
+
+### Added
+
+- **`ENH-48`** filed: move the twelve long shell blocks in phase-workflow and external-review
+  into scripts beside the skills, as Python logic already is, so they run under one shell and
+  can be checked like code.
+
 ## [2.5.3] - 2026-11-29
 
 ### Fixed
