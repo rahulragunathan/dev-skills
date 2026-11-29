@@ -10,6 +10,19 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-11-29
+
+### Fixed
+
+- **`KI-149`: the Bats assertion gate printed 14 on this repository, where it requires 0.**
+  All 14 were `[[ ]] || { echo …; false; }`, which does fail its test: the parser split the
+  handler at its semicolons and lost the `false`. `bats_assertions.py` now reads such a line as
+  final. The roadmap entry had called 11 of them bare; checking showed none were. A test pins
+  the repository's own count at 0.
+- **`KI-156`: §4's prune skipped the merged phase branch, because it was still checked out.**
+  A new `return-to-default` step switches to the default branch and fast-forwards it before the
+  prune, so the branch is deleted.
+
 ## [2.5.1] - 2026-11-29
 
 ### Fixed

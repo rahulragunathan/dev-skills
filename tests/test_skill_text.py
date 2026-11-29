@@ -84,7 +84,7 @@ class FenceMarkerTest(unittest.TestCase):
     REQUIRED = {
         "external-review": {"ladder-wrappers", "discovery", "codex-loop", "gemini-loop", "probe", "failure-probe"},
         "phase-workflow": {"first-push", "after-review", "record-check", "gate", "publish-record", "release-tag",
-                           "branch-cleanup", "prune", "mid-scan", "dependency-scan"},
+                           "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan"},
         "project-docs": {"roadmap-close"},
     }
 

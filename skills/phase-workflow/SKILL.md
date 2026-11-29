@@ -643,6 +643,18 @@ bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
    fi
    ```
 
+   Then return to the default branch, fast-forwarded to the merge, so the phase branch is no
+   longer checked out. Prune skips the branch it stands on, so without this step the merged
+   branch is never deleted.
+
+   ```bash
+   # fence: return-to-default
+   set -euo pipefail
+   git fetch origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+   git switch "$DEFAULT_BRANCH"
+   git merge --ff-only "refs/remotes/origin/$DEFAULT_BRANCH"
+   ```
+
    Then prune the local branches whose upstream is gone. **Run these commands rather than a shell alias** — the workflow must not depend on the user's `~/.zshrc`, which a fresh machine, a subagent or a non-interactive shell may not have loaded.
 
    ```bash

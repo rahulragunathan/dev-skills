@@ -1438,3 +1438,21 @@ SH
   ! git rev-parse --verify -q refs/heads/feature/x >/dev/null || false
   [ -z "$(git config --get-regexp '^branch\.feature/x\.' || true)" ]
 }
+
+@test "after the merge, §4 returns to the default branch so prune deletes the phase branch" {
+  # Fails if §4 prunes while the merged phase branch is still checked out, so prune skips it
+  # and it is never deleted (KI-156). Without the step, return.sh is empty and the branch stays.
+  ki46_extract_cleanup
+  extract_fence return-to-default "$TEST_TMP/return.sh" "$(dirname "$PUBLISH")/SKILL.md" 2>/dev/null \
+    || : > "$TEST_TMP/return.sh"
+  git checkout -q -b feature/phase; echo p > p1; git add -A; git commit -qm phase
+  export APPROVED_SHA="$(git rev-parse HEAD)"
+  git checkout -q main; git merge -q --ff-only feature/phase
+  ki46_orphan feature/phase
+  git checkout -q feature/phase
+  run bash -c 'source "$1" && bash "$2"' _ "$TEST_TMP/return.sh" "$TEST_TMP/cleanup.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run git rev-parse --verify -q refs/heads/feature/phase
+  [ "$status" -ne 0 ] || false
+  [ "$(git symbolic-ref --short HEAD)" = main ]
+}
