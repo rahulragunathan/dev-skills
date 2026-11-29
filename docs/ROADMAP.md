@@ -38,7 +38,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
-| [KI-149](KNOWN_ISSUES.md#ki-149) | The Bats assertion gate prints 14 on dev-skills itself, where it requires 0 | Almost Always | High |
+| [KI-149](KNOWN_ISSUES.md#ki-149) | The Bats assertion gate prints 14 on this repository, where it requires 0 | Almost Always | High |
 | [KI-150](KNOWN_ISSUES.md#ki-150) | Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set | Almost Always | High |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-152](KNOWN_ISSUES.md#ki-152) | Edge cases in capture.sh and codex-root.sh | Rare | High |
@@ -51,7 +51,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-159](KNOWN_ISSUES.md#ki-159) | Edge cases in the review loops, preflight and progress.sh | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
-| [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in the dev-skills test suites | Likely | Low |
+| [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in this repository's test suites | Likely | Low |
 | [KI-163](KNOWN_ISSUES.md#ki-163) | Review-record rules leave some rows ambiguous | Rare | Low |
 
 ## Enhancements

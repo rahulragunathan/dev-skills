@@ -126,7 +126,7 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 <a id="ki-149"></a>
 
-## KI-149 — The Bats assertion gate prints 14 on dev-skills itself, where it requires 0
+## KI-149 — The Bats assertion gate prints 14 on this repository, where it requires 0
 
 **Severity:** High
 **Likelihood:** Almost Always
@@ -140,7 +140,7 @@ phase-workflow's Bats gate counts mid-test assertions that do not fail the test 
 rules, and the phase stops unless the count is 0. On this repository it prints 14: 11 bare
 assertions in `external-review/tests/progress.bats`, and 3 in `phase-git.bats` that do fail
 properly but that `bats_assertions.py` splits wrongly at a handler's semicolons. Every
-dev-skills phase stops at this gate.
+phase of this repository stops at this gate.
 
 ### Steps To Reproduce
 
@@ -150,7 +150,7 @@ dev-skills phase stops at this gate.
 
 ### Example Scenario
 
-The next dev-skills phase reaches step 3 of its retrospective and cannot pass the gate without
+The next phase here reaches step 3 of its retrospective and cannot pass the gate without
 first fixing tests it did not touch.
 
 ### Notes For A Fix
@@ -636,7 +636,7 @@ Fix in the next phase's documentation pass, which reads these files in full.
 
 <a id="ki-162"></a>
 
-## KI-162 — Gaps in the dev-skills test suites
+## KI-162 — Gaps in this repository's test suites
 
 **Severity:** Low
 **Likelihood:** Likely
