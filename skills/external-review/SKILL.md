@@ -81,6 +81,11 @@ so it is not used. Change the ranking there and verify it with `tests/codex-ladd
 order is its `FAMILIES`. It prints an empty line when nothing qualifies. Change the ranking
 there and verify it with `tests/gemini-ladder.bats`.
 
+**The default reviewers are Sol and Neon.** Each ladder leaves its strongest family out (its
+`STRONGEST`: Astra for Codex, Carbon for Gemini) unless it is called with `--strongest`, because
+that family's usage runs out. Pass `--strongest` only when the user asks for Astra or Carbon on
+that review; that ladder then starts there, and downshifts to the default family as usual.
+
 **Only Gemini models through `agy`.** The `^gemini-` filter is not cosmetic: `agy` also offers
 `claude-*` and `gpt-oss-*`. The filter keeps the run inside the Gemini subscription;
 independence still depends on who authored the material, so Gemini is disqualified on its own work.
@@ -107,12 +112,13 @@ running:
 ```bash
 # fence: discovery
 EFFORT=high   # only when the user asks for another: EFFORT=max (or xhigh, medium)
-CODEX_RUNGS="$(codex_ladder --effort "$EFFORT")" || CODEX_RUNGS=""
+STRONGEST=""  # only when the user asks for Astra or Carbon on this review: STRONGEST=--strongest
+CODEX_RUNGS="$(codex_ladder --effort "$EFFORT" $STRONGEST)" || CODEX_RUNGS=""
 IFS=: read -r slug effort <<< "${CODEX_RUNGS%% *}"
 [ -n "$slug" ] && [ -n "$effort" ] || { CODEX_RUNGS=""; echo "No Codex rung at $EFFORT (no model offers it, or no readable cache) — record no output for Codex, do not run"; }
 # Listing and ranking run apart, so a failure names the program that failed.
 if MODELS="$(agy_models)"; then
-  if GEMINI_RUNGS="$(printf '%s\n' "$MODELS" | gemini_ladder --effort "$EFFORT")"; then
+  if GEMINI_RUNGS="$(printf '%s\n' "$MODELS" | gemini_ladder --effort "$EFFORT" $STRONGEST)"; then
     [ -n "$GEMINI_RUNGS" ] || echo "No Gemini model offers $EFFORT effort — record no output for Gemini, do not run"
   else
     GEMINI_RUNGS=""; echo "gemini-ladder.py failed — record no output for Gemini, do not run"
@@ -128,8 +134,8 @@ real one and the coverage line cannot carry the difference. Record the reviewer 
 with the reason: it is installed, so it is not a missing CLI. Whether the pass is partial or no
 coverage depends on what the *other* reviewer did.
 
-**Reviews run at `high` effort, for both reviewers, on the strongest model available: the
-model is chosen first (family, then version), then run at `high`.** A model that cannot run at
+**Reviews run at `high` effort, for both reviewers, on the strongest model the ladder offers:
+the model is chosen first (family, then version), then run at `high`.** A model that cannot run at
 `high` is skipped, never run at another effort. Another effort runs only when the user asks for
 it for that review: then pass it to both ladders, `codex-ladder.py --effort <level>` (`medium`,
 `xhigh` or `max`) and `gemini-ladder.py --effort <level>` (`medium`, `xhigh` or `max`; Gemini lists no

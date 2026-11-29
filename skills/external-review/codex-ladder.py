@@ -5,8 +5,9 @@ Prints up to three distinct `slug:effort` rungs, space-separated. Exits 1 with
 no output when the cache is missing, not JSON or has no list of models; the
 caller treats that as "no Codex reviewer". A malformed entry is skipped.
 
-Only models the cache lists as visible are offered. They rank by family, by
-FAMILIES, with an unlisted family after every listed one; then newest version
+Only models the cache lists as visible are offered. The STRONGEST family
+(Astra) is left out unless --strongest is given: it runs only when the user asks
+for it, since its usage runs out. The rest rank by family, by FAMILIES, with an unlisted family after every listed one; then newest version
 first (the number after `gpt`; anything else ranks last); then by slug. The
 model comes first, then its effort. The cache's own `priority` is not used: it is OpenAI's
 default pick, not a capability rank. Every rung runs at `high`, the user's
@@ -14,7 +15,7 @@ default; a model without it is skipped. Another effort is used only when the
 user asks for it, with --effort: medium, xhigh or max.
 
 Usage:
-    codex-ladder.py [CACHE] [--effort medium|high|xhigh|max]
+    codex-ladder.py [CACHE] [--effort medium|high|xhigh|max] [--strongest]
         (defaults: ~/.codex/models_cache.json, high)
 """
 from __future__ import annotations
@@ -27,6 +28,8 @@ import sys
 
 # The user's ranking of OpenAI families, strongest first.
 FAMILIES = ("astra", "sol", "terra", "luna")
+# Offered only with --strongest, when the user asks for it: the default reviewer is Sol.
+STRONGEST = "astra"
 # The effort every rung runs at: `high`, the user's default. Another runs only
 # when the user asks for it (--effort). `ultra` is never one: it delegates the
 # work to other models.
@@ -61,7 +64,7 @@ def usable(m) -> bool:
             and isinstance(m.get("slug"), str) and SLUG.fullmatch(m["slug"]) is not None)
 
 
-def ladder(models: list, effort: str = DEFAULT_EFFORT) -> list[str]:
+def ladder(models: list, effort: str = DEFAULT_EFFORT, strongest: bool = False) -> list[str]:
     # A slug listed more than once offers every effort any of its entries does.
     supported: dict[str, set] = {}
     for m in filter(usable, models):
@@ -71,6 +74,8 @@ def ladder(models: list, effort: str = DEFAULT_EFFORT) -> list[str]:
         supported.setdefault(m["slug"], set()).update(efforts)
     rungs = []
     for slug, efforts in supported.items():
+        if not strongest and STRONGEST in slug.split("-"):
+            continue
         # A model that cannot run at the effort is skipped, not run at another.
         if effort in efforts:
             rungs.append((rank(slug), f"{slug}:{effort}"))
@@ -82,6 +87,8 @@ def main() -> int:
     ap.add_argument("cache", nargs="?", default="~/.codex/models_cache.json")
     ap.add_argument("--effort", choices=EFFORTS, default=DEFAULT_EFFORT,
                     help="only when the user asks for an effort other than high")
+    ap.add_argument("--strongest", action="store_true",
+                    help=f"also offer {STRONGEST}, first; only when the user asks for it")
     args = ap.parse_args()
     path = pathlib.Path(args.cache).expanduser()
     try:
@@ -90,7 +97,7 @@ def main() -> int:
         return 1
     if not isinstance(models, list):
         return 1
-    rungs = ladder(models, args.effort)
+    rungs = ladder(models, args.effort, args.strongest)
     print(" ".join(rungs))
     return 0
 

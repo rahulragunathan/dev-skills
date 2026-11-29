@@ -11,6 +11,8 @@ setup() {
 
 # rank <model id>...: the ladder for a list of ids, one per line.
 rank() { printf '%s\n' "$@" | python3 "$LADDER"; }
+# strongest <model id>...: the same, with --strongest, so the strongest family is offered too.
+strongest() { printf '%s\n' "$@" | python3 "$LADDER" --strongest; }
 
 @test "today's list gives neon-high, hydrogen-high, argon-high" {
   # Fails if orchestrators, effort or family are ranked wrongly on the real 2026-11-20 list.
@@ -21,10 +23,10 @@ rank() { printf '%s\n' "$@" | python3 "$LADDER"; }
 
 @test "the model class comes first, then its high variant" {
   # Fails if effort outranks the model: a weaker family's high would come before a stronger one.
-  run rank gemini-4-hydrogen-high gemini-4-carbon-medium gemini-4-carbon-xhigh gemini-4-carbon-high
+  run strongest gemini-4-hydrogen-high gemini-4-carbon-medium gemini-4-carbon-xhigh gemini-4-carbon-high
   [ "$output" = "gemini-4-carbon-high gemini-4-hydrogen-high" ] || false
   # A class without a high variant is skipped: xhigh and medium only when the user asks.
-  run rank gemini-4-hydrogen-high gemini-4-carbon-medium gemini-4-carbon-xhigh
+  run strongest gemini-4-hydrogen-high gemini-4-carbon-medium gemini-4-carbon-xhigh
   [ "$output" = "gemini-4-hydrogen-high" ]
 }
 
@@ -69,7 +71,7 @@ print(m.rank("gemini-4-boron") < m.rank("gemini-4-cobalt"))' "$LADDER"
 
 @test "carbon outranks argon" {
   # Fails if the family order Carbon > Neon > Hydrogen, then the rest, is not applied.
-  run rank gemini-4-argon-high gemini-4-carbon-high
+  run strongest gemini-4-argon-high gemini-4-carbon-high
   [ "$output" = "gemini-4-carbon-high gemini-4-argon-high" ]
 }
 
@@ -89,7 +91,7 @@ print(m.rank("gemini-4-boron") < m.rank("gemini-4-cobalt"))' "$LADDER"
 
 @test "family comes before version" {
   # Fails if a newer version of a weaker family outranks an older version of a stronger one.
-  run rank gemini-4.1-hydrogen-high gemini-4-carbon-high
+  run strongest gemini-4.1-hydrogen-high gemini-4-carbon-high
   [ "$output" = "gemini-4-carbon-high gemini-4.1-hydrogen-high" ]
 }
 
@@ -161,7 +163,7 @@ print(m.rank("gemini-4-boron") < m.rank("gemini-4-cobalt"))' "$LADDER"
 @test "argon, superseded, ranks after hydrogen" {
   # Fails if Argon keeps a place in the family order above Neon or Hydrogen (the user's order:
   # Carbon > Neon > Hydrogen).
-  run rank gemini-4-argon-high gemini-4-hydrogen-high gemini-4-neon-high gemini-4-carbon-high
+  run strongest gemini-4-argon-high gemini-4-hydrogen-high gemini-4-neon-high gemini-4-carbon-high
   [ "$output" = "gemini-4-carbon-high gemini-4-neon-high gemini-4-hydrogen-high" ] || false
   # With a slot free, Argon sits among the unlisted lines, by name: after Alpha, which a
   # listed Argon would follow.
@@ -174,4 +176,12 @@ print(m.rank("gemini-4-boron") < m.rank("gemini-4-cobalt"))' "$LADDER"
   run rank 'gemini-4-*-high' 'gemini-4-ne?n-high' 'gemini-4-[x]-high' gemini-4-hydrogen-high
   [ "$status" -eq 0 ] || false
   [ "$output" = "gemini-4-hydrogen-high" ]
+}
+
+@test "carbon is offered only with --strongest" {
+  # Fails if Carbon, which runs only when the user asks for it, is in the default ladder.
+  run rank gemini-4-carbon-high gemini-4-neon-high gemini-4-hydrogen-high
+  [ "$output" = "gemini-4-neon-high gemini-4-hydrogen-high" ] || false
+  run strongest gemini-4-carbon-high gemini-4-neon-high gemini-4-hydrogen-high
+  [ "$output" = "gemini-4-carbon-high gemini-4-neon-high gemini-4-hydrogen-high" ]
 }

@@ -10,6 +10,20 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-29
+
+### Changed
+
+- **The default external reviewers are Sol and Neon.** Both ladders leave their strongest
+  family out, Astra for Codex and Carbon for Gemini, because that family's usage runs out. The
+  new `--strongest` flag puts it back at the top, and the review passes it only when the user
+  asks for Astra or Carbon on that review.
+
+### Added
+
+- **`ENH-46`** filed: compare Astra, Sol, Neon and Carbon as reviewers, and a scoped review
+  prompt against the full rubric.
+
 ## [2.3.1] - 2026-11-28 — plugins from the claude.ai account
 
 ### Fixed
@@ -1253,7 +1267,8 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.2.2...v2.3.0
 [2.2.2]: https://github.com/rahulragunathan/dev-skills/compare/v2.2.1...v2.2.2

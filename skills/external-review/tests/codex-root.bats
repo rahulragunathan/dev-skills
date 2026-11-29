@@ -227,7 +227,7 @@ PY
  {"slug":"gpt-6-astra","visibility":"list","priority":2,"default_reasoning_level":"low",
   "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"max"}]}]}
 JSON
-  CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "$CAPTURE")/../.." && pwd)" run bash -c "$(ladder_fn); HOME='$TEST_TMP/home' codex_ladder"
+  CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "$CAPTURE")/../.." && pwd)" run bash -c "$(ladder_fn); HOME='$TEST_TMP/home' codex_ladder --strongest"
   [ "$status" -eq 0 ] || false
   [ "$output" = "gpt-6-astra:high gpt-6-sol:high" ]
 }
@@ -237,7 +237,7 @@ JSON
 @test "ultra is never selected as a rung" {
   mkdir -p "$TEST_TMP/home/.codex"
   cat > "$TEST_TMP/home/.codex/models_cache.json" <<'JSON'
-{"models":[{"slug":"gpt-6-astra","visibility":"list","priority":1,"default_reasoning_level":"low",
+{"models":[{"slug":"gpt-6-sol","visibility":"list","priority":1,"default_reasoning_level":"low",
  "supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"}]}]}
 JSON
   CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "$CAPTURE")/../.." && pwd)" run bash -c "$(ladder_fn); HOME='$TEST_TMP/home' codex_ladder"
