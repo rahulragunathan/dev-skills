@@ -1456,3 +1456,25 @@ SH
   [ "$status" -ne 0 ] || false
   [ "$(git symbolic-ref --short HEAD)" = main ]
 }
+
+@test "the gate's last commit resets the record, and its parent keeps the phase's values" {
+  # Fails if the record merges to the default branch still naming the phase (KI-157), or the
+  # reset loses the values §4 reads from the approved head's parent. Without the fence step,
+  # reset.sh is empty, so the record is never reset.
+  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  extract_fence record-reset "$TEST_TMP/reset.sh" "$(dirname "$PUBLISH")/SKILL.md" 2>/dev/null \
+    || : > "$TEST_TMP/reset.sh"
+  export PHASE_BRANCH=feature/phase
+  git checkout -q -b "$PHASE_BRANCH"
+  mkdir -p docs
+  printf '# Phase record\n\nIntro.\n\n---\n\n## A phase\n\n| Key | Value |\n| --- | --- |\n| `PR` | 9 |\n| `MERGE_METHOD` | `squash` |\n' > docs/PHASE_RECORD.md
+  git add docs/PHASE_RECORD.md && git commit -qm "record the gate"
+  git push -q -u origin "$PHASE_BRANCH"
+  filled="$(git rev-parse HEAD)"
+  run bash "$TEST_TMP/reset.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(git show HEAD:docs/PHASE_RECORD.md | tail -n 1)" = "No phase in flight." ]
+  [ "$(git rev-parse HEAD^)" = "$filled" ]
+  [ "$(git show HEAD^:docs/PHASE_RECORD.md | python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get MERGE_METHOD)" = squash ]
+  [ "$(git ls-remote origin "refs/heads/$PHASE_BRANCH" | cut -f1)" = "$(git rev-parse HEAD)" ]
+}

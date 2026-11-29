@@ -378,41 +378,6 @@ helpers (KI-160).
 
 ---
 
-<a id="ki-157"></a>
-
-## KI-157 — The phase record stays "in flight" on the default branch after the merge
-
-**Severity:** Medium
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Docs
-**Where:** [SKILL.md](../skills/phase-workflow/SKILL.md) — `When no phase is in flight its body is the single line`
-
-### What Happens
-
-§2 says the record's body is `No phase in flight.` between phases, but nothing resets it: the
-record is committed on the phase branch, merged with it, and §4 needs it until the tag is
-pushed. Every repository's default branch kept the last phase's record until this reset.
-
-### Steps To Reproduce
-
-1. Finish any phase through §4.
-2. `git show origin/main:docs/PHASE_RECORD.md` still names the merged phase.
-
-### Example Scenario
-
-The next session reads the record and believes a merged phase is still in flight.
-
-### Notes For A Fix
-
-The default branch is protected, so the reset cannot be a direct commit. Either reset it in the
-phase's last commit and have §4 read the recorded values from that commit's parent, or say
-that the next phase start overwrites it and drop the between-phases rule. Decide with the user.
-
-**Source:** gpt-6.2-sol:high (sol-22), gemini-4-neon-high (neon-c7-11) — repo review, roadmap reset 2026-11-29.
-
----
-
 <a id="ki-159"></a>
 
 ## KI-159 — Edge cases in the review loops, preflight and progress.sh

@@ -27,9 +27,10 @@ reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
 ## Status
 
-The four skills are in daily use. Next is a decision on KI-157, the phase record
-after a merge, then the design-review stage, which owns KI-151, then Codex support
-(KI-150, ENH-47). The rest is grouped edge cases.
+The four skills are in daily use. Next is the design-review stage, which owns KI-151. Before
+Codex and Antigravity setup, KI-150 and ENH-48 land together: helpers that resolve without
+`CLAUDE_PLUGIN_ROOT`, and the long shell blocks moved into scripts. ENH-47 follows with the
+Codex setup. The rest is grouped edge cases.
 
 ## Known Issues
 
@@ -44,7 +45,6 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |
 | [KI-154](KNOWN_ISSUES.md#ki-154) | The dependency scan can report coverage it does not have | Rare | High |
 | [KI-155](KNOWN_ISSUES.md#ki-155) | The roadmap check and the name check misparse some Markdown | Rare | High |
-| [KI-157](KNOWN_ISSUES.md#ki-157) | The phase record stays "in flight" on the default branch after the merge | Almost Always | Medium |
 | [KI-159](KNOWN_ISSUES.md#ki-159) | Edge cases in the review loops, preflight and progress.sh | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |

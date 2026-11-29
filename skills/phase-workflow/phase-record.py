@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Read one value from the phase record's first table.
+"""Read one value from the phase record's first table, or reset the record.
 
 Usage:
     git show HEAD:docs/PHASE_RECORD.md | phase-record.py get KEY
+    phase-record.py reset < docs/PHASE_RECORD.md > new-record
+
+`reset` prints the record's header, up to and including its first `---` line, then
+`No phase in flight.`: the body the default branch carries between phases.
 
 The first table outside fenced code is this repository's phase. It must have a
 `Key | Value` header and a delimiter row, and two cells in every row; KEY must
@@ -62,7 +66,23 @@ def first_table(lines: list[str]) -> list[list[str]]:
     raise ValueError("the record has no table")
 
 
+def reset(lines: list[str]) -> str:
+    """The header up to its first thematic break, then the between-phases body."""
+    try:
+        rule = next(i for i, line in enumerate(lines) if line.strip() == "---")
+    except StopIteration:
+        raise ValueError("the record has no --- line to keep its header above") from None
+    return "\n".join(lines[: rule + 1] + ["", "No phase in flight."]) + "\n"
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[1] == "reset":
+        try:
+            sys.stdout.write(reset(sys.stdin.read().splitlines()))
+        except ValueError as exc:
+            print(f"phase-record.py: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) != 3 or argv[1] != "get":
         print(__doc__, file=sys.stderr)
         return 2

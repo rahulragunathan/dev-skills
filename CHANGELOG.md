@@ -10,6 +10,16 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.5] - 2026-11-29
+
+### Fixed
+
+- **`KI-157`: the phase record stayed "in flight" on the default branch after a merge.** The
+  default branch is protected, so the record cannot be reset after the merge. §3 step 7 gains a
+  `record-reset` step: the phase's last commit puts the body back to "No phase in flight.", and
+  §4 reads the recorded values from that commit's parent. `phase-record.py` gains a `reset`
+  command that keeps the record's header.
+
 ## [2.5.4] - 2026-11-29
 
 ### Added

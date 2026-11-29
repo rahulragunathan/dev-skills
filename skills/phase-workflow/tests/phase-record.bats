@@ -117,3 +117,17 @@ TABLE='| Key | Value |\n| --- | --- |\n| `REPO` | `owner/name` |\n| `PR` | 9 |\n
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"Key | Value"* ]]
 }
+
+@test "reset keeps the header and leaves only No phase in flight. below it" {
+  # Fails if reset drops the header, keeps any of the phase's table, or adds other text (KI-157).
+  printf '# Phase record\n\nIntro line.\n\n---\n\n## A phase\n\n%b' "$TABLE" > "$TEST_TMP/record.md"
+  run python3 -I "$PHASE_RECORD" reset < "$TEST_TMP/record.md"
+  [ "$status" -eq 0 ] || false
+  [ "$output" = "$(printf '# Phase record\n\nIntro line.\n\n---\n\nNo phase in flight.')" ]
+}
+
+@test "reset refuses a record with no header rule" {
+  # Fails if reset writes a record it cannot split, which would lose the header.
+  run python3 -I "$PHASE_RECORD" reset <<< "no rule here"
+  [ "$status" -eq 1 ] || false
+}
