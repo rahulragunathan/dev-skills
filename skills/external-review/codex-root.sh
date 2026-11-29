@@ -73,7 +73,7 @@ if git -C "$DEST" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 # Read committed blobs directly: archive attributes may omit or rewrite files.
 # Links are omitted so none can lead back into excluded content or another tree.
-python3 - "$DEST" <<'PYCODE' || { echo "EXPORT FAILED — do not root a reviewer here"; exit 1; }
+python3 -I - "$DEST" <<'PYCODE' || { echo "EXPORT FAILED — do not root a reviewer here"; exit 1; }
 import os, pathlib, subprocess, sys
 root = pathlib.Path(sys.argv[1])
 records = subprocess.check_output(['git', 'ls-tree', '-rz', '--full-tree', 'HEAD']).split(b'\0')

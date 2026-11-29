@@ -49,8 +49,8 @@ edit, run its reconciliation check for IDs, destinations, ratings and ordering:
 
 ```bash
 # fence: roadmap-close
-python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" close "<entry-id>" || exit 1
-python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" check || exit 1
+python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" close "<entry-id>" || exit 1
+python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" check || exit 1
 ```
 
 A refusal leaves the close incomplete. Resolve the reported inconsistency before retrying;
@@ -77,7 +77,7 @@ Where the user's or the project's own standards say something different, theirs 
 When the user asks for roadmap files ("set up the roadmap files here with project-docs"):
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" init || exit 1
+python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" init || exit 1
 ```
 
 `init` creates whichever of the four files are missing, from the templates without their example
@@ -95,7 +95,7 @@ table of the review that found it.
 commands, flags and roadmap IDs, and Markdown links with their anchors.
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .
+python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .
 ```
 
 - **It is advisory.** Fix each item it lists, or mark it with

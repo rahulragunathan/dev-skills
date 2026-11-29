@@ -34,11 +34,10 @@ defect in these files, and it is mechanical to catch.
 
 ## Decisions taken and not taken
 
-**Machine setup lives outside this repo.** `claude-setup`, `claude-toggle-backend`,
-`drive-backup`, `local-models` and `project-env` left in v2.0.0 for private repos of their own,
-with a separate hub holding the bootstrap script and the global standards. The skills here must
-work in any repo, on any machine, and under Codex as well as Claude Code, so they name no
-setup skill and assume nothing it installs.
+**Machine setup lives outside this repo.** The skills that set up one person's machines left in
+v2.0.0. The skills here must work in any repo, on any machine, and under Codex as well as Claude
+Code, so they name no setup skill, no folder layout and no account, and assume nothing a setup
+installs beyond the tools README lists.
 
 **Historical red-state evidence is not required, and not recoverable here.** This repository's
 history begins with implementation and tests together at the v1.8.0 import, so no test's red

@@ -6,7 +6,7 @@ file carries enough detail to pick an item up without digging.
 Each entry has a stable ID — use it in branch names (`bugfix/ki-02-<slug>`) and in the
 CHANGELOG entry that closes it. How an entry enters and closes is in [ROADMAP.md](ROADMAP.md).
 
-`roadmap.py check` reads these levels, Severity, Likelihood, Path and Area below, in row order,
+The `project-docs` roadmap check reads these levels, Severity, Likelihood, Path and Area below, in row order,
 from the template bundled with `project-docs`. In a project's own copy the tables are for
 reading: editing them changes nothing. Severity and Likelihood are required, and ROADMAP mirrors
 them. Path and Area are optional for now; check validates them when present, and ROADMAP does not

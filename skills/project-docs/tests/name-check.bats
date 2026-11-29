@@ -641,3 +641,15 @@ PY
   [[ "$output" == *'missing link [`roadmap.py`]'* ]] || false
   [[ "$output" == *"missing link [empty]"* ]]
 }
+
+@test "a fresh set of roadmap files in another repository passes the check" {
+  # Fails if a template names a project-docs helper as a command, which another
+  # repository does not have, so every repository set up from the templates warns.
+  # The files the ROADMAP template links to, so only the templates' own text is judged.
+  for f in README.md CHANGELOG.md AGENTS.md docs/ARCHITECTURE.md; do put "$f" '# x'; done
+  python3 -I "$(dirname "$NC")/roadmap.py" --docs "$REPO/docs" init >/dev/null
+  git -C "$REPO" add docs
+  check
+  [ "$status" -eq 0 ] || false
+  [ -z "$output" ] || false
+}

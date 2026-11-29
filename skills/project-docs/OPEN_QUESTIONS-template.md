@@ -14,7 +14,7 @@ nothing. IDs are never reused.
 
 ## Kind
 
-`roadmap.py check` reads these levels from the template bundled with `project-docs`, and
+The `project-docs` roadmap check reads these levels from the template bundled with `project-docs`, and
 refuses any other Kind, and checks that open questions follow its row order. In a project's own
 copy this table is for reading: editing it changes nothing.
 

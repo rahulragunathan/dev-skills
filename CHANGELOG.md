@@ -10,6 +10,42 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-11-29
+
+### Fixed
+
+- **Every helper call in the skills now runs `python3 -I`**, so a module in the repository under
+  review cannot load in place of the standard library: the ladder wrappers, `codex-root.sh`'s
+  export, `preflight.sh`'s runner, phase-workflow's record, scan and gate commands, and
+  project-docs' roadmap and name checks. A test keeps it so.
+- **The roadmap templates named `roadmap.py check` as a command**, so every repository set up
+  from them got a name-check warning for a script it does not have. They now say "the
+  `project-docs` roadmap check".
+- AGENTS.md and README no longer name the maintainer's own setup repositories or assume a
+  claude.ai account for the drawio plugin.
+
+### Changed
+
+- **The roadmap was reset after a fresh review** by gpt-6.2-sol:high and gemini-4-neon-high,
+  which did not see the old roadmap. The new roadmap files hold `KI-148` to `KI-163`, most of
+  them grouped entries that list the findings and old IDs they hold, and carry `ENH-40`,
+  `ENH-45`, `ENH-46` and `ENH-47`. `docs/PHASE_RECORD.md` reads "No phase in flight." again.
+
+### Removed
+
+Closed in the roadmap reset:
+
+- Found again and now in a new entry: `KI-90`, `KI-95`, `KI-138`, `KI-139`, `KI-145`
+  (`KI-148`); `KI-60` (`KI-150`); `KI-36` to `KI-39`, `KI-41`, `KI-44`, `KI-47` to `KI-51`,
+  `ENH-14`, `ENH-16`, `ENH-18`, `ENH-22`, `ENH-23`, `ENH-26`, `ENH-38`, `ENH-44` (`KI-151`);
+  `KI-137`, `KI-140`, `KI-144` (`KI-153`); `KI-77`, `KI-81`, `KI-84`, `KI-87`, `KI-92`,
+  `KI-93`, `KI-94` (`KI-154`); `KI-78`, `KI-79`, `KI-82`, `KI-83`, `KI-85`, `KI-88`, `KI-91`,
+  `KI-102`, `KI-109` (`KI-155`); `KI-76`, `KI-89`, `KI-96`, `KI-116` (`KI-159`); `KI-141`,
+  `KI-147` (`KI-162`); `KI-119`, `KI-120`, `KI-121`, `KI-130`, `KI-142`, `KI-143` (`KI-163`).
+- Below the bar: `KI-146` (a local install shadows a synced one, which is Claude Code's own
+  behaviour), `ENH-20`, `ENH-21`, `ENH-28`, `ENH-32`, `ENH-39`, `ENH-41`, `ENH-43`.
+- Folded into `ENH-46`: `UNK-05` (what drives repeat findings).
+
 ## [2.5.0] - 2026-11-29
 
 ### Changed
