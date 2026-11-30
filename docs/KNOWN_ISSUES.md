@@ -421,6 +421,9 @@ A grouped entry for `tests/smoke-matrix.sh`.
   `export-subst` attributes carry into it; the session's Bash can still write outside it; no
   smoke check notices if the snapshot is dropped. Source: gpt-6.2-sol:high, gemini-4-neon-high
   (post-gate review).
+- The Claude Code snapshot is writable, so a session can change a helper and pass with the
+  edited copy; a failed cleanup of the work folder is not reported. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (review of the snapshot change).
 
 ### Steps To Reproduce
 
