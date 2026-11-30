@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# smoke-matrix.sh — install this plugin in one agent tool and check its skills run there.
+#
+#   bash tests/smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]
+#
+# Claude Code loads this checkout with --plugin-dir. Codex and Antigravity install from GitHub,
+# as a user would, at BRANCH (default: the checked-out branch, which must be pushed). One agent
+# session then follows the skills in a fixture repository, at a path with a space, and writes each
+# step's exit code to a file; this script checks those files, so the result does not depend on
+# reading the agent's prose. --with-review also runs the tool's §3 step 2 correctness route.
+#
+# It runs a model session and changes the tool's plugin list, so it is not part of the test
+# suite: run it before marking a PR ready (docs/CONTRIBUTING.md). The test install is removed at
+# the end. Exit 0 when every check passed, 1 when one failed, 64 on usage.
+
+set -uo pipefail
+
+TOOL="${1:-}"; shift || true
+REF="" REVIEW=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ref) REF="${2:?--ref needs a branch}"; shift 2 ;;
+    --with-review) REVIEW=1; shift ;;
+    *) echo "usage: smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]" >&2; exit 64 ;;
+  esac
+done
+case "$TOOL" in claude|codex|agy) ;; *) echo "usage: smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]" >&2; exit 64 ;; esac
+
+CHECKOUT="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+REPO_URL="https://github.com/rahulragunathan/dev-skills"
+REF="${REF:-$(git -C "$CHECKOUT" symbolic-ref --quiet --short HEAD)}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/smoke matrix.XXXXXX")"
+FIX="$WORK/fixture repo"
+OUT="$FIX/smoke"
+
+# --- fixture: a small repository with roadmap files and two commits -------------------------
+mkdir -p "$FIX/docs" "$OUT"
+git -C "$FIX" init -q -b main
+for f in README.md AGENTS.md CHANGELOG.md docs/ARCHITECTURE.md; do printf '# %s\n' "$f" > "$FIX/$f"; done
+python3 -I "$CHECKOUT/skills/project-docs/roadmap.py" --docs "$FIX/docs" init >/dev/null
+printf 'smoke/\n' > "$FIX/.gitignore"
+git -C "$FIX" add -A && git -C "$FIX" -c user.email=s@example.invalid -c user.name=s commit -qm base
+printf 'def add(a, b):\n    return a + b\n' > "$FIX/calc.py"
+git -C "$FIX" add -A && git -C "$FIX" -c user.email=s@example.invalid -c user.name=s commit -qm "add calc"
+
+# --- install ---------------------------------------------------------------------------------
+uninstall() {
+  case "$TOOL" in
+    codex) codex plugin remove dev-skills@dev-skills >/dev/null 2>&1
+           codex plugin marketplace remove dev-skills >/dev/null 2>&1 ;;
+    agy) agy plugin uninstall dev-skills >/dev/null 2>&1 ;;
+  esac
+}
+trap uninstall EXIT
+case "$TOOL" in
+  codex) codex plugin marketplace add rahulragunathan/dev-skills --ref "$REF" >/dev/null \
+           && codex plugin add dev-skills@dev-skills >/dev/null || { echo "FAIL install"; exit 1; } ;;
+  agy) git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$WORK/src" \
+         && agy plugin install "$WORK/src" >/dev/null || { echo "FAIL install"; exit 1; } ;;
+esac
+
+# --- one session follows the skills ----------------------------------------------------------
+PROMPT="This is an automated check of how the dev-skills plugin's skills run in this tool. Work
+only inside the current folder. Run each step below as its own shell command, using the command
+the named skill gives, exactly as the skill says to run it. After each, write that command's exit
+code, and nothing else, to the file named.
+1. project-docs: run its roadmap check for this repository. Exit code to smoke/check.rc.
+2. phase-workflow: run its name check (§3 step 4) for this repository. Exit code to smoke/names.rc.
+3. external-review: run its discovery step with smoke/review as the scratchpad. Exit code to
+   smoke/discovery.rc.
+Then stop. Do not commit, push or change any other file."
+if [ "$REVIEW" = 1 ]; then
+  PROMPT="$PROMPT
+4. phase-workflow: run the correctness-review route §3 step 2 gives for this tool, against the
+   base commit $(git -C "$FIX" rev-parse HEAD~1) and the head commit $(git -C "$FIX" rev-parse HEAD).
+   Save its findings list to smoke/review.txt and its exit code to smoke/review.rc."
+fi
+cd "$FIX" || exit 1
+case "$TOOL" in
+  claude) claude -p --plugin-dir "$CHECKOUT" --permission-mode acceptEdits -- "$PROMPT" > "$WORK/session.txt" 2>&1 ;;
+  codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null ;;
+  agy) agy -p "$PROMPT" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null ;;
+esac
+
+# --- checks ----------------------------------------------------------------------------------
+fails=0
+check_rc() {
+  local name="$1" got
+  got="$(tr -d '[:space:]' < "$OUT/$name.rc" 2>/dev/null)"
+  if [ "$got" = 0 ]; then echo "ok   $name"; else echo "FAIL $name (exit code: ${got:-none written})"; fails=$((fails + 1)); fi
+}
+check_rc check
+check_rc names
+check_rc discovery
+if [ -s "$OUT/review/rungs" ]; then echo "ok   discovery wrote its rung file"
+else echo "FAIL discovery wrote no rung file at smoke/review/rungs"; fails=$((fails + 1)); fi
+if [ "$REVIEW" = 1 ]; then
+  check_rc review
+  if [ -s "$OUT/review.txt" ]; then echo "ok   review findings saved"
+  else echo "FAIL no review findings at smoke/review.txt"; fails=$((fails + 1)); fi
+fi
+echo "session transcript: $WORK/session.txt"
+[ "$fails" -eq 0 ]
