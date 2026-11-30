@@ -334,8 +334,8 @@ A grouped entry: `roadmap.py` and `name_check.py`.
   encoded names, and HTML comments or blockquotes can hide text from it. Source:
   gpt-6.2-sol:high (sol-35, sol-36), gemini-4-neon-high (neon-c10-1, neon-c10-2, neon-c10-4 to
   neon-c10-9, neon-c10-18). This was KI-82 and KI-83.
-- The name check misses combined and attached options (`bash -euo pipefail x.sh`, `-O extglob`,
-  `python3 -c'pass'`), stdin modes and Node's long forms. Source: gpt-6.2-sol:high,
+- The name check misses option forms such as `bash -euo pipefail x.sh`, `bash -O extglob x.sh` and
+  `python3 -c'pass'`, stdin modes and Node's long forms. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
@@ -617,6 +617,9 @@ A grouped entry.
   external-review documents a dirty-tree fallback `codex-root.sh` makes impossible and a
   do-not-read list shorter than `capture.sh`'s. Source: gpt-6.2-sol:high (sol-47),
   gemini-4-neon-high (neon-c7-12, neon-c5-5, neon-c5-8).
+- The quoting rule's "write any `'` inside it as `'\''`" reads as applying in double quotes too,
+  where it breaks the path; §3 step 3's "pass its absolute path as `--python`" can be read as the
+  environment's folder, not its interpreter. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 4).
 
 ### Steps To Reproduce
 
