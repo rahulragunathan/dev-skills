@@ -14,20 +14,33 @@
 set -uo pipefail
 
 usage() { echo "usage: gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 DIR="" MODE="" N="" CHUNK="" ATTEMPT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
-    --mode) MODE="${2:-}"; shift 2 || usage ;;
-    --pass) N="${2:-}"; shift 2 || usage ;;
-    --chunk) CHUNK="${2:-}"; shift 2 || usage ;;
-    --attempt) ATTEMPT="${2:-}"; shift 2 || usage ;;
+    --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
+    --mode) val "${2-}"; MODE="$2"; shift 2 ;;
+    --pass) val "${2-}"; N="$2"; shift 2 ;;
+    --chunk) val "${2-}"; CHUNK="$2"; shift 2 ;;
+    --attempt) val "${2-}"; ATTEMPT="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] || usage
+# These go into file names, so they are plain words.
+case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
 [ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
+# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
+# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
+grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
+  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
+case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
+  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+esac
+# Clear this attempt's files before any check that can stop, so none is left from a previous run.
+rm -f -- "$DIR"/gemini_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_*
+set -f   # the rungs are split on spaces, never globbed
 RUNGS="$(sed -n 's/^gemini //p' "$DIR/rungs")"
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
 
@@ -43,7 +56,7 @@ case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the prompt — not run"; exit 
 for m in $RUNGS; do
   OUT="$DIR/gemini_${MODE}_p${N}_c${CHUNK}_a${ATTEMPT}_$m.txt"
   PART="${OUT%.txt}.part"; ERR="${OUT%.txt}.err"; STATE="${OUT%.txt}.state"
-  rm -f "$OUT" "$PART" "${OUT%.txt}.partial" "$ERR" "$STATE"   # never inherit a previous attempt
+  rm -f -- "$OUT" "$PART" "${OUT%.txt}.partial" "$ERR" "$STATE" "${OUT%.txt}.start"   # never inherit a previous attempt
   # An id with an effort suffix carries its effort; a suffix-less one is told high.
   case "$m" in *-high|*-xhigh|*-max|*-medium) EFFORT_FLAG=() ;; *) EFFORT_FLAG=(--effort high) ;; esac
   rc=0

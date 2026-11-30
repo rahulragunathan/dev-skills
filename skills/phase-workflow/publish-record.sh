@@ -11,13 +11,14 @@
 set -euo pipefail
 
 usage() { echo "usage: publish-record.sh --gate-sha VALUE --pr VALUE --repo VALUE --record-file VALUE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 GATE_SHA="" PR="" REPO="" RECORD_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --gate-sha) GATE_SHA="${2:-}"; shift 2 || usage ;;
-    --pr) PR="${2:-}"; shift 2 || usage ;;
-    --repo) REPO="${2:-}"; shift 2 || usage ;;
-    --record-file) RECORD_FILE="${2:-}"; shift 2 || usage ;;
+    --gate-sha) val "${2-}"; GATE_SHA="$2"; shift 2 ;;
+    --pr) val "${2-}"; PR="$2"; shift 2 ;;
+    --repo) val "${2-}"; REPO="$2"; shift 2 ;;
+    --record-file) val "${2-}"; RECORD_FILE="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

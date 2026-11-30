@@ -12,16 +12,17 @@ set -euo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: gate.sh --phase-branch VALUE --inspected VALUE --origin-url VALUE --origin-push-url VALUE --repo VALUE --default-branch VALUE --pr VALUE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 PHASE_BRANCH="" INSPECTED="" ORIGIN_URL="" ORIGIN_PUSH_URL="" REPO="" DEFAULT_BRANCH="" PR=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 || usage ;;
-    --inspected) INSPECTED="${2:-}"; shift 2 || usage ;;
-    --origin-url) ORIGIN_URL="${2:-}"; shift 2 || usage ;;
-    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 || usage ;;
-    --repo) REPO="${2:-}"; shift 2 || usage ;;
-    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
-    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --phase-branch) val "${2-}"; PHASE_BRANCH="$2"; shift 2 ;;
+    --inspected) val "${2-}"; INSPECTED="$2"; shift 2 ;;
+    --origin-url) val "${2-}"; ORIGIN_URL="$2"; shift 2 ;;
+    --origin-push-url) val "${2-}"; ORIGIN_PUSH_URL="$2"; shift 2 ;;
+    --repo) val "${2-}"; REPO="$2"; shift 2 ;;
+    --default-branch) val "${2-}"; DEFAULT_BRANCH="$2"; shift 2 ;;
+    --pr) val "${2-}"; PR="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

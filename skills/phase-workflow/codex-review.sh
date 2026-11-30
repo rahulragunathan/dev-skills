@@ -3,26 +3,29 @@
 #
 #   bash codex-review.sh --base SHA --head SHA --model SLUG:EFFORT --out FILE
 #
-# Run from the repository. It checks out HEAD into a shared clone in a temporary folder, so the
-# review reads only committed, tracked files at that commit and never the working tree, and runs
-# `codex review --base` there in Codex's read-only sandbox. A clone, not a worktree: a worktree
-# writes into .git, which the sandbox a Codex session runs its commands in keeps read-only. The
-# clone is removed afterwards.
+# Run from the repository. It resolves both commits there, checks --head out into a shared clone
+# in a temporary folder, and runs `codex review --base` in that clone, in Codex's read-only
+# sandbox. The review starts from the committed files at that commit, never the working tree;
+# the clone's history and the rest of the machine stay readable, so this is a scope, not a read
+# boundary. No hooks run, and symlinks are checked out as plain files. A clone, not a worktree:
+# a worktree writes into .git, which the sandbox a Codex session runs its commands in keeps
+# read-only. The clone is removed afterwards.
 # The answer goes to FILE and Codex's log beside it: FILE's .txt becomes .log, or .log is added.
 #
-# Exit 0 when Codex exited 0 with a non-empty answer; 1 when the pass failed (FILE is then not
-# written) or a commit does not resolve; 64 on usage.
+# Exit 0 when Codex exited 0 with an answer that is not blank; 1 when the pass failed (FILE is
+# then absent) or a commit does not resolve; 64 on usage.
 
 set -uo pipefail
 
 usage() { echo "usage: codex-review.sh --base SHA --head SHA --model SLUG:EFFORT --out FILE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 BASE="" HEAD_SHA="" MODEL="" OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="${2:-}"; shift 2 || usage ;;
-    --head) HEAD_SHA="${2:-}"; shift 2 || usage ;;
-    --model) MODEL="${2:-}"; shift 2 || usage ;;
-    --out) OUT="${2:-}"; shift 2 || usage ;;
+    --base) val "${2-}"; BASE="$2"; shift 2 ;;
+    --head) val "${2-}"; HEAD_SHA="$2"; shift 2 ;;
+    --model) val "${2-}"; MODEL="$2"; shift 2 ;;
+    --out) val "${2-}"; OUT="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
@@ -30,32 +33,41 @@ done
 [ -n "$BASE" ] && [ -n "$HEAD_SHA" ] && [ -n "$OUT" ] || usage
 case "$MODEL" in ?*:?*) ;; *) usage ;; esac
 slug="${MODEL%%:*}" effort="${MODEL#*:}"
+# Both go into Codex's TOML config as quoted strings, so only plain model and effort names pass.
+case "$slug$effort" in *[!A-Za-z0-9._-]*) usage ;; esac
 
-TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"; exit 1; }
-for c in "$BASE" "$HEAD_SHA"; do
-  git rev-parse --verify --quiet "$c^{commit}" >/dev/null || { echo "NOT A COMMIT: $c — stop"; exit 1; }
-done
 case "${OUT##*/}" in *.txt) LOG="${OUT%.txt}.log" ;; *) LOG="$OUT.log" ;; esac
 PART="$OUT.part"
-rm -f -- "$OUT" "$PART" "$LOG"   # never inherit a previous attempt's answer
+[ ! -d "$OUT" ] || { echo "--out is a folder: $OUT — stop"; exit 1; }
+# Clear the previous attempt first, so no early stop leaves its answer under this name.
+rm -f -- "$OUT" "$PART" "$LOG" || { echo "CANNOT CLEAR $OUT — stop"; exit 1; }
+
+TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"; exit 1; }
+# Resolve each commit once, here: a name such as HEAD~1 or origin/main means something else in the clone.
+BASE_SHA="$(git rev-parse --verify --quiet "$BASE^{commit}")" || { echo "NOT A COMMIT: $BASE — stop"; exit 1; }
+HEAD_SHA="$(git rev-parse --verify --quiet "$HEAD_SHA^{commit}")" || { echo "NOT A COMMIT: $HEAD_SHA — stop"; exit 1; }
 
 WT="$(mktemp -d "${TMPDIR:-/tmp}/codex-review.XXXXXX")" || exit 1
-cleanup() { rm -rf -- "$WT" || echo "REVIEW TREE RETAINED: $WT"; }
+cleanup() { rm -f -- "$PART"; rm -rf -- "$WT" || echo "REVIEW TREE RETAINED: $WT"; }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # --shared reads the repository's objects in place, so any commit in it can be checked out.
+# No hooks run, and a committed symlink is checked out as a plain file, so it cannot point the
+# reviewer at a file outside the repository.
 git clone --quiet --shared --no-checkout -- "$TOP" "$WT/tree" \
-  && git -C "$WT/tree" checkout --quiet --detach "$HEAD_SHA" \
+  && git -C "$WT/tree" -c core.hooksPath=/dev/null -c core.symlinks=false checkout --quiet --detach "$HEAD_SHA" \
   || { echo "CANNOT CHECK OUT $HEAD_SHA — stop"; exit 1; }
 
 rc=0
-( cd "$WT/tree" && codex review --base "$BASE" -c sandbox_mode='"read-only"' \
+( cd "$WT/tree" && codex review --base "$BASE_SHA" -c sandbox_mode='"read-only"' \
     -c "model=\"$slug\"" -c "model_reasoning_effort=\"$effort\"" ) > "$PART" 2> "$LOG" < /dev/null || rc=$?
-if [ "$rc" = 0 ] && [ -s "$PART" ]; then
-  mv -- "$PART" "$OUT"
-  echo "REVIEWED $BASE..$HEAD_SHA with $slug:$effort -> $OUT"
+# A completed pass has an answer: some text that is not whitespace.
+if [ "$rc" = 0 ] && grep -q '[^[:space:]]' "$PART" 2>/dev/null; then
+  mv -- "$PART" "$OUT" || { echo "CANNOT WRITE $OUT — stop"; exit 1; }
+  echo "REVIEWED $BASE_SHA..$HEAD_SHA with $slug:$effort -> $OUT"
   exit 0
 fi
-rm -f -- "$PART"
 if [ "$rc" = 0 ]; then why="empty answer"; else why="see the log"; fi
 echo "FAILED — codex review exit $rc, $why: $LOG"
 exit 1

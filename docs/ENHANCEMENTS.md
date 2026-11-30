@@ -117,6 +117,6 @@ Codex and Antigravity setup comes next, and they will run phases with this skill
 
 ### Notes For The Work
 
-Follow `claude -p`'s print-mode contract, as the Gemini loop does for `agy -p`: inline the material, say it must not use tools, and pin the model and effort. The ladder, coverage and authorship rules stay as they are; only the reviewer list changes. KI-150 (helpers need `CLAUDE_PLUGIN_ROOT`, which a Codex install does not set) blocks running the skill from Codex at all, so fix it first or in the same change.
+Follow `claude -p`'s print-mode contract, as the Gemini loop does for `agy -p`: inline the material, say it must not use tools, and pin the model and effort. The ladder, coverage and authorship rules stay as they are; only the reviewer list changes.
 
 **Source:** the user — programme step 6b (reviewer-neutral external review), filed 2026-11-29.

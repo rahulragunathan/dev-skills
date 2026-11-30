@@ -103,6 +103,9 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
 - `verify_assertions.sh` can report a false GREEN on compound or rewritten assertions, and
   `phase-record.py` misreads some table shapes. Source: gemini-4-neon-high (neon-c9-1 to
   neon-c9-4, neon-c8-10 to neon-c8-12).
+- `codex-review.sh` runs that share one `--out` can publish each other's answer, and some helpers
+  pass a git failure's own exit code (2, 128) where their headers promise 1.
+  Source: gpt-6.2-sol:high (sol-c2-5, sol-c2-18).
 
 ### Steps To Reproduce
 
@@ -173,6 +176,42 @@ Owned by the design-review stage, which follows this reset: rework the harness a
 not member by member.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-165"></a>
+
+## KI-165 — The gate marks the PR ready before its review record is published
+
+**Severity:** High
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `gh pr ready`
+
+### What Happens
+
+§3 step 7 runs `gate.sh`, which marks the PR ready for review, and only then
+`publish-record.sh`, which replaces the body with the review record. If publishing fails, the
+PR is ready with its draft body and no record or smoke results.
+
+### Steps To Reproduce
+
+1. In a fixture with a draft PR at the inspected head, run `gate.sh` as §3 step 7 says.
+2. Make `publish-record.sh` fail, for example with an unreadable `--record-file`.
+3. The PR is ready for review with the draft body; it should still be a draft.
+
+### Example Scenario
+
+A network error between the two commands leaves a reviewer notified of a PR whose evidence
+is not on it.
+
+### Notes For A Fix
+
+Publish and verify the record while the PR is a draft, then mark it ready as the gate's last
+change at the inspected head. Source: gpt-6.2-sol:high (sol-c2-2).
+
+**Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
 
 ---
 
@@ -343,6 +382,117 @@ helpers (KI-160).
 
 ---
 
+<a id="ki-168"></a>
+
+## KI-168 — Edge cases in the smoke matrix
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Tests
+**Where:** [smoke-matrix.sh](../tests/smoke-matrix.sh) — `session_rc=0`
+
+### What Happens
+
+A grouped entry for `tests/smoke-matrix.sh`.
+
+- The session runs the candidate's helpers with the operator's own access: nothing but the
+  prompt keeps it in the fixture. Source: gpt-6.2-sol:high (sol-c3-2).
+- The exit codes are the session's own report; the script cannot tell that the named commands
+  ran. Source: gpt-6.2-sol:high (sol-c3-6).
+
+### Steps To Reproduce
+
+1. Give the session a stub that writes `0` to each `.rc` file without running anything.
+2. The matrix reports every check ok.
+
+### Example Scenario
+
+A candidate branch with a helper that reads outside the fixture is not stopped by the smoke
+run, only by review of the branch.
+
+### Notes For A Fix
+
+Run the session under a separate account or a filesystem sandbox, and have the script run the
+named commands itself where it can, as drawio's matrix now validates the `.drawio` it is given.
+
+**Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
+
+---
+
+<a id="ki-166"></a>
+
+## KI-166 — A review with one eligible reviewer still probes the other
+
+**Severity:** Medium
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [probe.sh](../skills/external-review/probe.sh) — `PROBE_ARGS=()`
+
+### What Happens
+
+`probe.sh` probes every reviewer the rung file names, and refuses to run without a Codex
+root whenever Codex has rungs. When the author is Codex, only Gemini is eligible, yet the probe
+still needs an export and contacts Codex.
+
+### Steps To Reproduce
+
+1. Write a rung file with both reviewers' rungs.
+2. Run `probe.sh --scratchpad <dir>` with no `--root`.
+3. It exits 1 before probing Gemini; it should probe Gemini alone.
+
+### Example Scenario
+
+ENH-47 lets Codex run the workflow; its review is then Gemini-only, and every probe stops
+until someone builds a Codex export nobody uses.
+
+### Notes For A Fix
+
+Give `probe.sh` a way to name the eligible reviewers, and require `--root` only when Codex is
+one of them. Land it with ENH-47. Source: gpt-6.2-sol:high (sol-c1-3).
+
+**Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
+
+---
+
+<a id="ki-167"></a>
+
+## KI-167 — The documented-call tests skip Python helpers and stop at --help
+
+**Severity:** Medium
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [test_skill_text.py](../tests/test_skill_text.py) — `INVOCATION = re.compile(`
+
+### What Happens
+
+`SkillDirTest` matches only `"${SKILL_DIR}/x.sh"` calls, so the `python3 -I` calls to
+`roadmap.py`, `name_check.py`, `phase-record.py` and `dependency-scan.py` are never checked for
+existence or flags. The relocated-copy test runs `--help` on most scripts, which exits before any
+sibling is called.
+
+### Steps To Reproduce
+
+1. In `skills/project-docs/SKILL.md`, pass `--no-such-option` to the documented `name_check.py`
+   call.
+2. Run `python3 -m unittest tests.test_skill_text`. It passes; it should fail.
+
+### Example Scenario
+
+A renamed Python flag in a SKILL.md call reaches the user as an argparse error mid-phase.
+
+### Notes For A Fix
+
+Match `.py` calls too and check their flags against each module's `add_argument` calls; run one
+real step, not only `--help`, of each sibling-calling helper from the relocated copy.
+Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review, pre-setup 2026-11-30.
+
+---
+
 <a id="ki-159"></a>
 
 ## KI-159 — Edge cases in the review loops, preflight and progress.sh
@@ -367,6 +517,9 @@ A grouped entry.
   probe has no deadline, `deadline.py` has a signal race, and long version numbers sort wrongly.
   Source: gpt-6.2-sol:high (sol-13), gemini-4-neon-high (neon-c5-7, neon-c5-9, neon-c5-10,
   neon-c5-16, neon-c5-17, neon-c5-18).
+- `gemini-loop.sh` takes an availability phrase anywhere in agy's stderr as a refusal and moves
+  down a rung, without the confirming probe `codex-loop.sh` runs. Source: `/code-review high`,
+  pre-setup.
 
 ### Steps To Reproduce
 
@@ -484,6 +637,8 @@ production boundaries.
   neon-c11-3 to neon-c11-11, neon-c12-1, neon-c12-2, neon-c12-4 to neon-c12-11).
 - Named regression tests that pass with their check removed, and stubs that cannot represent
   production boundaries. Source: gpt-6.2-sol:high (sol-49, sol-50). This was KI-141 and KI-147.
+- `phase-git.bats` writes fixture paths into generated shell source, so a temporary path with a
+  space or a `$` breaks the fixture rather than the code. Source: gpt-6.2-sol:high (sol-c3-13).
 
 ### Steps To Reproduce
 

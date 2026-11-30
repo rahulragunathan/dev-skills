@@ -8,6 +8,7 @@
 # refused.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   # The skill's documented blocks name its helpers from ${SKILL_DIR}, the folder holding SKILL.md.
   export SKILL_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
@@ -332,7 +333,7 @@ EOF
 }
 
 prepare_documented_release() {
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   export APPROVED_SHA="$TASK_SHA" ORIGIN_URL="$FETCH_URL" ORIGIN_PUSH_URL="$PUSH_URL"
   export PR=1 REPO_ID=fixture/repo TAG=v2.0.0
   git commit -q --allow-empty -m merge
@@ -344,7 +345,7 @@ prepare_documented_release() {
 case "$*" in *mergeCommit*) echo "$MERGE_SHA" ;; *) echo "$APPROVED_SHA" ;; esac
 SH
   chmod +x "$TEST_TMP/bin/gh"
-  extract_fence release-tag "$TEST_TMP/release.sh" "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/SKILL.md"
+  extract_fence release-tag "$TEST_TMP/release.sh" "$PLUGIN_CHECKOUT/skills/phase-workflow/SKILL.md"
 }
 
 @test "documented release: publishes the merge commit rather than the approved PR head" {
@@ -560,7 +561,7 @@ first_push() {
   sed -i.bak '1i\
 PHASE_BRANCH=feature/x DEFAULT_BRANCH=main
 ' "$TEST_TMP/push.sh"
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   git push -q origin main && git fetch -q origin
 }
 
@@ -754,7 +755,7 @@ commit_block() {
 # record_check <pr>: the documented phase-record check, for PR <pr>.
 record_check() {
   extract_fence record-check "$TEST_TMP/record.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # The post-review check's head; the record is read at it, not at a later HEAD.
   printf 'PR=%s\nREPO=%s\nINSPECTED="$(git rev-parse HEAD)"\n%s\n' "$1" "${2:-fixture/repo}" "$(cat "$TEST_TMP/record.sh")" > "$TEST_TMP/record.sh"
 }
@@ -1427,7 +1428,7 @@ SH
   # Fails if the record merges to the default branch still naming the phase (KI-157), or the
   # reset loses the values §4 reads from the approved head's parent. Without the fence step,
   # reset.sh is empty, so the record is never reset.
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   extract_fence record-reset "$TEST_TMP/reset.sh" "$(dirname "$PUBLISH")/SKILL.md" 2>/dev/null \
     || : > "$TEST_TMP/reset.sh"
   export PHASE_BRANCH=feature/phase
@@ -1441,7 +1442,7 @@ SH
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(git show HEAD:docs/PHASE_RECORD.md | tail -n 1)" = "No phase in flight." ]
   [ "$(git rev-parse HEAD^)" = "$filled" ]
-  [ "$(git show HEAD^:docs/PHASE_RECORD.md | python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get MERGE_METHOD)" = squash ]
+  [ "$(git show HEAD^:docs/PHASE_RECORD.md | python3 -I "$PLUGIN_CHECKOUT/skills/phase-workflow/phase-record.py" get MERGE_METHOD)" = squash ]
   [ "$(git ls-remote origin "refs/heads/$PHASE_BRANCH" | cut -f1)" = "$(git rev-parse HEAD)" ]
 }
 
@@ -1489,9 +1490,11 @@ SH
   printf '#!/bin/sh\necho "${FAKE_MERGED_HEAD:-}"\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
   args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
         --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
-  FAKE_MERGED_HEAD="" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch main
+  git push -q origin "$TASK_SHA:refs/heads/feature/x"
+  FAKE_MERGED_HEAD="" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch feature/x
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"APPROVED MERGE NOT CONFIRMED"* ]] || false
+  [ -n "$(git ls-remote --heads origin refs/heads/feature/x)" ]
   FAKE_MERGED_HEAD="$TASK_SHA" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch main
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"REFUSE DEFAULT BRANCH DELETION"* ]] || false
@@ -1506,4 +1509,36 @@ SH
   run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
     --test tests/test_x.py --python "$TEST_TMP/env/python"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "red check: the test runs at the base, in the audit tree, with the phase's test copied in" {
+  # Fails if red-check.sh runs the interpreter in the phase checkout, at another commit, or
+  # without the phase's version of the test at --test-path.
+  mkdir -p tests "$TEST_TMP/env"
+  printf 'def test_x():\n    assert "phase" == "base"\n' > tests/test_x.py
+  git add tests && git commit -qm "phase test"
+  printf '#!/bin/sh\n{ pwd; git rev-parse HEAD; cat tests/test_x.py; } > "%s/ran"\nexit 1\n' "$TEST_TMP" > "$TEST_TMP/env/python"
+  chmod +x "$TEST_TMP/env/python"
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
+    --test tests/test_x.py --python "$TEST_TMP/env/python"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n 1p "$TEST_TMP/ran")" != "$(pwd -P)" ] || false
+  [ "$(sed -n 2p "$TEST_TMP/ran")" = "$TASK_SHA" ] || false
+  grep -qF 'assert "phase" == "base"' "$TEST_TMP/ran"
+}
+
+@test "red check: a --test-path that leaves the audit tree is refused before anything is written" {
+  # Fails if `..` in --test-path, or a symlink at the base, lets the copy land outside the tree.
+  mkdir -p tests; printf 'x\n' > tests/test_x.py
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path ../escaped.py \
+    --test x --python /bin/false
+  [ "$status" -ne 0 ] || false
+  [ ! -e "$TEST_TMP/escaped.py" ] && [ ! -e "$(dirname "$(mktemp -u)")/escaped.py" ]
+  mkdir -p "$TEST_TMP/elsewhere"; printf 'keep\n' > "$TEST_TMP/elsewhere/test_x.py"
+  git checkout -q -b linkbase "$TASK_SHA"; ln -s "$TEST_TMP/elsewhere" lt; git add lt; git commit -qm link
+  LINKBASE="$(git rev-parse HEAD)"; git checkout -q -
+  run bash "$SKILL_DIR/red-check.sh" --base "$LINKBASE" --test-file tests/test_x.py --test-path lt/test_x.py \
+    --test x --python /bin/false
+  [ "$status" -ne 0 ] || false
+  [ "$(cat "$TEST_TMP/elsewhere/test_x.py")" = keep ]
 }

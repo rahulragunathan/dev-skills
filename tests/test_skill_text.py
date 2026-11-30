@@ -887,14 +887,15 @@ class PhaseRecordResetTest(unittest.TestCase):
 class SkillDirTest(unittest.TestCase):
     """Helpers are named from ${SKILL_DIR}, which every tool can resolve, never CLAUDE_PLUGIN_ROOT (KI-150)."""
 
-    PLUGIN_ROOT_USE = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/")
+    PLUGIN_ROOT_USE = re.compile(r"CLAUDE_PLUGIN_ROOT")
     # A continued line's backslash-newline is tried first, or the call would end at the first line.
     INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:\\\n|[^\n`])*)')
 
     def test_no_skill_names_a_helper_from_the_plugin_root(self):
         # Fails if a SKILL.md, script or module still builds a path from CLAUDE_PLUGIN_ROOT, which
         # Codex and Antigravity do not set. name_check.py only recognises the form in other repos.
-        paths = [p for p in sorted(ROOT.glob("skills/*/*")) if p.suffix in (".md", ".sh", ".py")
+        paths = [p for p in sorted(ROOT.glob("skills/**/*")) if p.suffix in (".md", ".sh", ".py")
+                 and "tests" not in p.relative_to(ROOT).parts
                  and p.name != "name_check.py"]
         uses = [f"{p.relative_to(ROOT)}:{n}" for p in paths
                 for n, line in enumerate(p.read_text().splitlines(), 1) if self.PLUGIN_ROOT_USE.search(line)]
@@ -931,7 +932,8 @@ class SkillDirTest(unittest.TestCase):
                     continue
                 required = re.findall(r"(?<![\w-])--[a-z][\w-]*", re.sub(r"\[[^\]]*\]", "", usage.group(1)))
                 problems += [f"{skill.parent.name}: {m.group(1)} called without {flag}"
-                             for flag in required if flag not in m.group(2)]
+                             for flag in required
+                             if flag not in re.findall(r"(?<![\w-])--[a-z][\w-]*(?![\w-])", m.group(2))]
         self.assertEqual(problems, [])
 
     def test_new_scripts_print_their_whole_header_and_refuse_a_flag_without_a_value(self):
@@ -944,15 +946,19 @@ class SkillDirTest(unittest.TestCase):
                 continue
             name = f"{script.parent.name}/{script.name}"
             r = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, timeout=10)
-            if "Exit" not in r.stdout:
-                problems.append(f"{name} --help omits its exit meanings")
-            try:
-                r = subprocess.run(["bash", str(script), "--" + usage.group(1)], capture_output=True,
-                                   text=True, timeout=5, cwd=tempfile.gettempdir())
-                if r.returncode != 64:
-                    problems.append(f"{name} --{usage.group(1)} with no value: exit {r.returncode}")
-            except subprocess.TimeoutExpired:
-                problems.append(f"{name} --{usage.group(1)} with no value never returned")
+            if r.returncode != 0 or "Exit" not in r.stdout:
+                problems.append(f"{name} --help: exit {r.returncode}, or it omits its exit meanings")
+            header = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)", script.read_text(), re.M)
+            # Every flag that takes a value, given last or followed by another flag, is a usage error.
+            for flag in re.findall(r"--([a-z][\w-]*) [A-Z]", header.group(1)):
+                for argv in (["--" + flag], ["--" + flag, "--help"]):
+                    try:
+                        r = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                                           text=True, timeout=5, cwd=tempfile.gettempdir())
+                        if r.returncode != 64:
+                            problems.append(f"{name} {' '.join(argv)}: exit {r.returncode}")
+                    except subprocess.TimeoutExpired:
+                        problems.append(f"{name} {' '.join(argv)}: never returned")
         self.assertEqual(problems, [])
 
     def test_scripts_find_their_siblings_from_a_copy_at_a_path_with_a_space(self):

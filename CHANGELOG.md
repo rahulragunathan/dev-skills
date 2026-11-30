@@ -16,10 +16,12 @@ here — the plugin manifest's version is the only record of them.
 
 - **The plugin installs and runs in Codex and Antigravity**, from GitHub, as it does in Claude
   Code. README gives each tool's install and update commands.
-- **`tests/smoke-matrix.sh`** installs the plugin from a pushed branch in Claude Code, Codex or
-  Antigravity, has one agent session follow the skills in a fixture repository at a path with a
-  space, and checks the exit codes it wrote. AGENTS.md has it run in all three tools before a PR
-  is marked ready.
+- **`tests/smoke-matrix.sh`** runs the plugin in Claude Code, Codex or Antigravity: Codex and
+  Antigravity install the pushed branch, and Claude Code loads the checkout, which must be clean
+  and at that branch's tip. One agent session follows the skills in a fixture repository at a
+  path with a space, and the script checks the exit codes it wrote and the session's own. It
+  refuses to run over a real install of the plugin. AGENTS.md has it run in all three tools
+  before a PR is marked ready.
 - **`codex-review.sh`**: in Codex, phase-workflow §3 step 2's correctness pass runs
   `codex review --base` in a shared clone of the candidate head, read-only.
 
@@ -39,7 +41,17 @@ here — the plugin manifest's version is the only record of them.
 - The PR body's last line names the tool that ran the phase.
 - §3 says a pass returning, such as `/security-review`'s report, does not end the turn: the next
   step starts at once.
-- `red-check.sh` takes `--python` for a project whose environment is not `.venv`.
+- `red-check.sh` takes `--python` for a project whose environment is not `.venv`, and refuses a
+  `--test-path` that leaves the audit tree, by `..` or through a symlink at the base.
+- `codex-review.sh` resolves both commits once, in the source repository, runs no hooks, checks
+  symlinks out as plain files, refuses a folder as `--out`, clears an old answer before any
+  check, and counts a blank answer as a failed pass.
+- The review loops send Codex its prompt on stdin, refuse a rung that is not a model name or a
+  rung file missing a reviewer's line, and clear an attempt's files before any check. Discovery
+  keeps a new scratchpad private, refuses an unknown effort, and writes its rung file whole.
+- A flag's value can no longer be another flag: each script exits 64 instead.
+- `KI-165` to `KI-168` filed from the phase's external review; the rest of its findings are
+  fixed here or added to grouped entries.
 - The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder, reports one that
   leaves the repository, and skips an interpreter option's value (`python3 -W error x.py`).
 

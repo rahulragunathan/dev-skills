@@ -16,24 +16,28 @@ set -uo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: discovery.sh --scratchpad DIR [--effort LEVEL] [--codex-strongest] [--gemini-strongest] [--codex-cache FILE]" >&2; exit 64; }
-DIR="" EFFORT=high CODEX_STRONGEST="" GEMINI_STRONGEST="" CACHE="$HOME/.codex/models_cache.json"
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
+DIR="" EFFORT=high CODEX_STRONGEST="" GEMINI_STRONGEST="" CACHE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; [ -n "$DIR" ] || usage; shift 2 || usage ;;
-    --effort) EFFORT="${2:-}"; [ -n "$EFFORT" ] || usage; shift 2 || usage ;;
+    --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
+    --effort) val "${2-}"; EFFORT="$2"; shift 2 ;;
     --codex-strongest) CODEX_STRONGEST=--strongest; shift ;;
     --gemini-strongest) GEMINI_STRONGEST=--strongest; shift ;;
-    --codex-cache) CACHE="${2:-}"; [ -n "$CACHE" ] || usage; shift 2 || usage ;;
+    --codex-cache) val "${2-}"; CACHE="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
 [ -n "$DIR" ] || usage
-rm -f -- "$DIR/rungs"   # a discovery that stops early must not leave an earlier run's rungs
+case "$EFFORT" in high|medium|xhigh|max) ;; *) usage ;; esac
+[ -n "$CACHE" ] || CACHE="${HOME:-}/.codex/models_cache.json"
+rm -f -- "$DIR/rungs" "$DIR/agy-models.err"   # a discovery that stops early must not leave an earlier run's files
 for f in codex-ladder.py gemini-ladder.py; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside discovery.sh in $here"; exit 1; }
 done
-mkdir -p -- "$DIR" || { echo "refused: cannot create $DIR"; exit 1; }
+# The scratchpad holds review material, so a new one is private.
+[ -d "$DIR" ] || mkdir -p -m 700 -- "$DIR" || { echo "refused: cannot create $DIR"; exit 1; }
 
 codex="$(python3 -I "$here/codex-ladder.py" "$CACHE" --effort "$EFFORT" $CODEX_STRONGEST 2>/dev/null)" || codex=""
 IFS=: read -r slug effort <<< "${codex%% *}"
@@ -53,6 +57,7 @@ else
   echo "agy models failed — record no output for Gemini, do not run; agy-models.err says why"
 fi
 
-printf 'codex %s\ngemini %s\n' "$codex" "$gemini" > "$DIR/rungs" \
+# Written whole, then renamed, so no reader sees a half-written file.
+printf 'codex %s\ngemini %s\n' "$codex" "$gemini" > "$DIR/rungs.new" && mv -f -- "$DIR/rungs.new" "$DIR/rungs" \
   || { echo "refused: cannot write $DIR/rungs"; exit 1; }
 echo "rungs: codex [$codex] gemini [$gemini] -> $DIR/rungs"

@@ -26,8 +26,9 @@ people get wrong are in scope.
 ## Before a PR is marked ready
 
 **Run the smoke matrix in all three tools on the PR's final head.** The unit suites cannot show
-that an installed plugin runs in another tool, so `tests/smoke-matrix.sh` installs it from the
-pushed branch and has one agent session follow the skills:
+that an installed plugin runs in another tool, so `tests/smoke-matrix.sh` has one agent session
+follow the skills in each. Codex and Antigravity install the pushed branch; Claude Code loads the
+checkout, which must be clean and at that branch's tip, so all three test one commit:
 
 ```bash
 bash tests/smoke-matrix.sh claude --with-review
@@ -50,8 +51,8 @@ defect in these files, and it is mechanical to catch.
 ## Decisions taken and not taken
 
 **Machine setup lives outside this repo.** The skills that set up one person's machines left in
-v2.0.0. The skills here must work in any repo, on any machine, and under Codex as well as Claude
-Code, so they name no setup skill, no folder layout and no account, and assume nothing a setup
+v2.0.0. The skills here must work in any repo, on any machine, and under Codex and
+Antigravity as well as Claude Code, so they name no setup skill, no folder layout and no account, and assume nothing a setup
 installs beyond the tools README lists.
 
 **Historical red-state evidence is not required, and not recoverable here.** This repository's

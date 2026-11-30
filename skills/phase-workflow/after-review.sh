@@ -11,10 +11,11 @@
 set -euo pipefail
 
 usage() { echo "usage: after-review.sh --reviewed VALUE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 REVIEWED=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --reviewed) REVIEWED="${2:-}"; shift 2 || usage ;;
+    --reviewed) val "${2-}"; REVIEWED="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

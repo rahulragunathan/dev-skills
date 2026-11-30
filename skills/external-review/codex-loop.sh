@@ -16,26 +16,39 @@ set -uo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A --prompt-file FILE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 DIR="" ROOT="" MODE="" N="" CHUNK="" ATTEMPT="" PROMPT_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
-    --root) ROOT="${2:-}"; shift 2 || usage ;;
-    --mode) MODE="${2:-}"; shift 2 || usage ;;
-    --pass) N="${2:-}"; shift 2 || usage ;;
-    --chunk) CHUNK="${2:-}"; shift 2 || usage ;;
-    --attempt) ATTEMPT="${2:-}"; shift 2 || usage ;;
-    --prompt-file) PROMPT_FILE="${2:-}"; shift 2 || usage ;;
+    --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
+    --root) val "${2-}"; ROOT="$2"; shift 2 ;;
+    --mode) val "${2-}"; MODE="$2"; shift 2 ;;
+    --pass) val "${2-}"; N="$2"; shift 2 ;;
+    --chunk) val "${2-}"; CHUNK="$2"; shift 2 ;;
+    --attempt) val "${2-}"; ATTEMPT="$2"; shift 2 ;;
+    --prompt-file) val "${2-}"; PROMPT_FILE="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] && [ -n "$PROMPT_FILE" ] || usage
+# These go into file names, so they are plain words.
+case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
 [ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
+# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
+# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
+grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
+  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
+case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
+  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+esac
+# Clear this attempt's files before any check that can stop, so none is left from a previous run.
+rm -f -- "$DIR"/codex_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_*
+set -f   # the rungs are split on spaces, never globbed
 RUNGS="$(sed -n 's/^codex //p' "$DIR/rungs")"
 [ -n "$RUNGS" ] || { echo "no Codex rung — record no output for Codex"; exit 0; }
 [ -n "$ROOT" ] || { echo "no --root — prepare the review root with codex-root.sh first"; exit 1; }
-PROMPT="$(cat -- "$PROMPT_FILE" 2>/dev/null)" && [ -n "$PROMPT" ] || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
+[ -s "$PROMPT_FILE" ] || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside codex-loop.sh in $here"; exit 1; }
 
 for m in $RUNGS; do
@@ -47,9 +60,10 @@ for m in $RUNGS; do
   rc=0
   codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check \
     -m "$slug" -c model_reasoning_effort="$effort" \
-    -o "$OUT" "$PROMPT" > "$LOG" 2>&1 < /dev/null || rc=$?
+    -o "$OUT" - > "$LOG" 2>&1 < "$PROMPT_FILE" || rc=$?   # the prompt on stdin: no argument-size limit
   if [ "$rc" = 0 ] && [ -s "$OUT" ]; then echo done > "$STATE"; break; fi   # it answered; keep this rung
-  if grep -E '^ERROR:' "$LOG" | grep -F "$slug" | grep -qiE 'not supported|unknown model|is not available|entitle'; then
+  # No grep -q at the end: under pipefail, its early exit would fail the pipe on a long log.
+  if grep -E '^ERROR:' "$LOG" | grep -F -- "$slug" | grep -iE 'not supported|unknown model|is not available|entitle' >/dev/null; then
     # The log can quote a refusal from the material under review, so a probe of this rung confirms it.
     CONFIRMED=""
     while read -r who model result; do

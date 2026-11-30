@@ -11,11 +11,12 @@
 set -euo pipefail
 
 usage() { echo "usage: prune.sh --default-branch VALUE [--approved-sha VALUE]" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 DEFAULT_BRANCH="" APPROVED_SHA=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
-    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 || usage ;;
+    --default-branch) val "${2-}"; DEFAULT_BRANCH="$2"; shift 2 ;;
+    --approved-sha) val "${2-}"; APPROVED_SHA="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

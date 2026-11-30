@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   helper="$BATS_TEST_DIRNAME/../repro-sandbox.sh"
   fixture="$BATS_TEST_TMPDIR/fixture with spaces"
   mkdir "$fixture"

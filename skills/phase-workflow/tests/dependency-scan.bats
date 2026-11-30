@@ -5,6 +5,7 @@
 # answers recorded from osv-scanner 2.7.1 (fixtures/osv/README.md).
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   # The skill's documented blocks name its helpers from ${SKILL_DIR}, the folder holding SKILL.md.
   export SKILL_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
@@ -193,7 +194,7 @@ fence_in() {
   put uv.lock 'clean'
   python3 "$BATS_TEST_DIRNAME/../../../tests/fence.py" "$BATS_TEST_DIRNAME/../SKILL.md" dependency-scan > "$TEST_TMP/fence.sh"
   cd "$REPO"
-  CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)" run "$@" "$TEST_TMP/fence.sh"
+  run "$@" "$TEST_TMP/fence.sh"
   [ "$status" -eq 0 ] || false
   [[ "$output" == *"1 file scanned: no known vulnerabilities"* ]]
 }

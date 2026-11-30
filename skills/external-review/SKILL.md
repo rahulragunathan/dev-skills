@@ -401,11 +401,13 @@ the bundle Gemini reads; repeat each exclusion when building the export Codex ex
 Keep the preamble's scope instruction too. Omit the exclusion flag when the review has none.
 
 ```bash
-ROOT="$(bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \
-  "<scratchpad>/codex-root" --exclude <out-of-scope-path>)" || exit 1
-codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check ...
-rm -r "<scratchpad>/codex-root"    # when the review is done
+bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \
+  "<scratchpad>/codex-root" --exclude <out-of-scope-path>
 ```
+
+It prints the root on success: pass that path as `--root` to `probe.sh` and `codex-loop.sh`, which
+run Codex there. When the review is done, remove the export as its own command:
+`rm -r "<scratchpad>/codex-root"`.
 
 **`--skip-git-repo-check` is required here, and it is the export's own doing.** `codex exec`
 refuses to start outside a git repository — *"Not inside a trusted directory and
@@ -460,7 +462,7 @@ capture procedure serves every mode; none rolls its own.
 
 **Measure before sending and chunk large bundles.** Keep each complete prompt, with its rubric
 and repeated context, at **120,000 bytes** or less; the Gemini loop refuses a larger one, since
-`agy` cuts it short without an error. Use the timeout in the Gemini invocation above. A timeout
+`agy` cuts it short without an error. `gemini-loop.sh` gives `agy` its print timeout itself. A timeout
 can leave no answer.
 
 ```bash
@@ -480,12 +482,9 @@ On empty output or non-zero exit, run a tiny probe before reporting:
 
 ```bash
 # fence: failure-probe
-: "${ROOT:?prepare the review root with codex-root.sh first}"
-m="<same model as the real run>"   # the recorded slug:effort pair
-slug="${m%%:*}"
-case "$m" in *:*) effort="${m#*:}";; *) effort=high;; esac
-codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check -m "$slug" \
-  -c model_reasoning_effort="$effort" \
+# The same slug and effort as the real run, and the root codex-root.sh printed.
+codex exec -C "<the root codex-root.sh printed>" --sandbox read-only --skip-git-repo-check -m "<slug>" \
+  -c model_reasoning_effort="<effort>" \
   "Do not open .env, .env.*, *.pem, *.key, *.p12, *.pfx, credentials*, .netrc, .npmrc, .pypirc, id_rsa*, id_ed25519*, id_ecdsa*, or anything else shaped like a secret. List the three most obvious code-quality issues in this repository. Be brief."   # or the agy equivalent with inline text
 ```
 

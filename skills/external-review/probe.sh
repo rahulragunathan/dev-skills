@@ -14,11 +14,12 @@ set -uo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: probe.sh --scratchpad DIR [--root ROOT]" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 DIR="" ROOT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
-    --root) ROOT="${2:-}"; shift 2 || usage ;;
+    --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
+    --root) val "${2-}"; ROOT="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
@@ -26,6 +27,14 @@ done
 [ -n "$DIR" ] || usage
 [ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside probe.sh in $here"; exit 1; }
+# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
+# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
+grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
+  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
+case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
+  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+esac
+set -f   # the rungs are split on spaces, never globbed
 CODEX_RUNGS="$(sed -n 's/^codex //p' "$DIR/rungs")"
 GEMINI_RUNGS="$(sed -n 's/^gemini //p' "$DIR/rungs")"
 PROBE_ARGS=()

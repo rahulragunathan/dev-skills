@@ -5,6 +5,7 @@
 # it red.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export PHASE_RECORD="$BATS_TEST_DIRNAME/../phase-record.py"
   export TEST_TMP="$(mktemp -d)"
 }

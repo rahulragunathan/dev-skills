@@ -12,12 +12,13 @@ set -euo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: record-check.sh --inspected VALUE --pr VALUE --repo VALUE" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 INSPECTED="" PR="" REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --inspected) INSPECTED="${2:-}"; shift 2 || usage ;;
-    --pr) PR="${2:-}"; shift 2 || usage ;;
-    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --inspected) val "${2-}"; INSPECTED="$2"; shift 2 ;;
+    --pr) val "${2-}"; PR="$2"; shift 2 ;;
+    --repo) val "${2-}"; REPO="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

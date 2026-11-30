@@ -5,6 +5,7 @@
 # repository, because the check reads only tracked files.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   export REPO="$TEST_TMP/repo"
   mkdir -p "$REPO"
@@ -682,6 +683,29 @@ PY
   # Fails if "${SKILL_DIR}/../../.." reaches outside the repository and passes unchecked.
   put skills/a/SKILL.md 'Run `bash "${SKILL_DIR}/../../../outside.sh" x`.'
   check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"outside.sh"* ]]
+}
+
+@test "an interpreter's mode switches, -o values and -- are read as the interpreter reads them" {
+  # Fails if `python3 -m pkg.mod` looks for a file named by the module, `bash -o pipefail x.sh`
+  # takes pipefail as the script, `bash -- x.sh` misses x.sh, or an option with no script after it
+  # has its value read as the script.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `python3 -m sample.py`, `bash -o pipefail skills/gone.sh`, `bash -- skills/gone2.sh` and `node -r skills/preload.js`.'
+  check
+  [[ "$output" == *"missing command skills/gone.sh"* ]] || false
+  [[ "$output" == *"missing command skills/gone2.sh"* ]] || false
+  [[ "$output" != *"sample.py"* ]] || false
+  [[ "$output" != *"preload.js"* ]] || false
+}
+
+@test "a SKILL_DIR path to a file that exists outside the repository is still reported" {
+  # Fails if a path that leaves the repository is accepted because a file happens to exist there.
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR}/../../../outside.sh"`.'
+  printf 'x\n' > "$REPO/../outside.sh"
+  check
+  rm -f "$REPO/../outside.sh"
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"outside.sh"* ]]
 }

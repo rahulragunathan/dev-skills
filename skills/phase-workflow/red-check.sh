@@ -13,19 +13,24 @@
 set -euo pipefail
 
 usage() { echo "usage: red-check.sh --base VALUE --test-file VALUE --test-path VALUE --test VALUE [--python PATH]" >&2; exit 64; }
+val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 BASE="" TEST_FILE="" TEST_PATH="" TEST="" PY="$PWD/.venv/bin/python"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="${2:-}"; shift 2 || usage ;;
-    --test-file) TEST_FILE="${2:-}"; shift 2 || usage ;;
-    --test-path) TEST_PATH="${2:-}"; shift 2 || usage ;;
-    --test) TEST="${2:-}"; shift 2 || usage ;;
-    --python) PY="${2:-}"; shift 2 || usage ;;
+    --base) val "${2-}"; BASE="$2"; shift 2 ;;
+    --test-file) val "${2-}"; TEST_FILE="$2"; shift 2 ;;
+    --test-path) val "${2-}"; TEST_PATH="$2"; shift 2 ;;
+    --test) val "${2-}"; TEST="$2"; shift 2 ;;
+    --python) val "${2-}"; PY="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
 [ -n "$BASE" ] && [ -n "$TEST_FILE" ] && [ -n "$TEST_PATH" ] && [ -n "$TEST" ] || usage
+# The copy goes inside the audit tree: a relative path with no `..`, and (checked below) no
+# symlink at the base on the way to it.
+case "$TEST_PATH" in /*|..|../*|*/..|*/../*) echo "--test-path must stay inside the repository: $TEST_PATH"; exit 64 ;; esac
+case "$PY" in /*) ;; *) PY="$PWD/$PY" ;; esac   # the test runs from the audit tree
 
 WT="$(mktemp -d)"
 cleanup_worktree() {
@@ -41,8 +46,14 @@ trap cleanup_worktree EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 git worktree add --detach "$WT/audit" "$BASE"
-mkdir -p "$WT/audit/$(dirname "$TEST_PATH")"
-cp -p "$TEST_FILE" "$WT/audit/$TEST_PATH"
+part="$WT/audit"
+IFS=/ read -r -a parts <<< "$TEST_PATH"
+for c in "${parts[@]}"; do
+  part="$part/$c"
+  [ ! -L "$part" ] || { echo "--test-path passes through a symlink at the base: ${part#"$WT/audit/"}"; exit 1; }
+done
+mkdir -p -- "$WT/audit/$(dirname -- "$TEST_PATH")"
+cp -p -- "$TEST_FILE" "$WT/audit/$TEST_PATH"
 rc=0
 ( cd "$WT/audit" && "$PY" -m pytest "$TEST" -x ) || rc=$?
 [ "$rc" -eq 1 ] || { echo "NOT AN ASSERTION RED — pytest exit $rc; inspect the output"; exit 1; }

@@ -11,6 +11,7 @@
 load helpers/setup
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   setup_capture_env
   export ROOT="$TEST_TMP/root"
   export CODEX_ROOT="$BATS_TEST_DIRNAME/../codex-root.sh"
@@ -216,7 +217,7 @@ codex_rungs() {
   mkdir -p "$TEST_TMP/abin"
   printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/abin/agy"; chmod +x "$TEST_TMP/abin/agy"
   HOME="$TEST_TMP/home" PATH="$TEST_TMP/abin:$PATH" bash "$(dirname "$CAPTURE")/discovery.sh" \
-    --scratchpad "$TEST_TMP/sp" "$@" >/dev/null
+    --scratchpad "$TEST_TMP/sp" "$@" >/dev/null || return
   sed -n 's/^codex //p' "$TEST_TMP/sp/rungs"
 }
 
@@ -286,7 +287,7 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then echo "ERROR: The '"'"'first'"'"' model is not supported when using Codex with a ChatGPT account." >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
@@ -305,7 +306,7 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then echo "ERROR: The first model is not supported when using Codex with a ChatGPT account." >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash -e "$TEST_TMP/invoke.sh"
+  run bash -e "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
@@ -324,7 +325,7 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then { echo "ERROR: The '"'"'first'"'"' model is not supported when using Codex with a ChatGPT account."; for i in 1 2 3 4 5 6; do echo "shutdown $i"; done; } >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
@@ -359,7 +360,7 @@ SH
   chmod +x "$TEST_TMP/fake-codex"
   fake_confirmation UNAVAILABLE
   write_invoke_script 'm1:high m2:high m3:high' "$TEST_TMP/invoke.sh" '"$TEST_TMP/fake-codex" "$@";'
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run "$@" "$TEST_TMP/invoke.sh"
+  run "$@" "$TEST_TMP/invoke.sh"
   [ "$(cat "$TEST_TMP/models")" = "$(printf 'm1\nm2\nm3')" ]
 }
 
@@ -383,7 +384,7 @@ SH
   chmod +x "$TEST_TMP/fake-codex"
   fake_confirmation "$1"
   write_invoke_script 'm1:high m2:high' "$TEST_TMP/invoke.sh" '"$TEST_TMP/fake-codex" "$@";'
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
 }
 
 @test "a quoted refusal does not downshift when the probe answers" {

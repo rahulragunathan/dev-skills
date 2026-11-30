@@ -4,6 +4,7 @@
 # where and how it ran, so no model session runs. Every test names what turns it red.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   export SCRIPT="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)/codex-review.sh"
   export REPO="$TEST_TMP/repo with space"
@@ -101,4 +102,47 @@ review() {
   [ "$status" -eq 0 ] || false
   [ -e "$TEST_TMP/review.d/out.log" ]
   [ ! -e "$TEST_TMP/review.log" ]
+}
+
+@test "codex review: a blank answer is a failed pass" {
+  # Fails if a run that printed only whitespace is recorded as completed.
+  FAKE_ANSWER=" " review
+  [ "$status" -eq 1 ] || false
+  [ ! -e "$TEST_TMP/out.txt" ]
+}
+
+@test "codex review: a folder given as --out is refused" {
+  # Fails if the answer is moved into a folder named by --out and reported as written there.
+  mkdir "$TEST_TMP/out.txt"
+  FAKE_ANSWER="No findings." review
+  [ "$status" -eq 1 ] || false
+  [ -z "$(ls -A "$TEST_TMP/out.txt")" ]
+}
+
+@test "codex review: the requested commits are resolved once, in the source repository" {
+  # Fails if the review checks out the current HEAD rather than --head, or passes Codex a
+  # symbolic base that resolves differently inside the clone.
+  printf 'later\n' > later.txt; git add later.txt; git commit -qm later
+  FAKE_ANSWER="No findings." run bash "$SCRIPT" --base "HEAD~2" --head "HEAD~1" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qF "head: $HEAD_SHA" "$TEST_TMP/seen"
+  grep -qF -- "--base $BASE" "$TEST_TMP/seen"
+}
+
+@test "codex review: a committed symlink is not a live link in the review tree" {
+  # Fails if a symlink in the candidate lets the reviewer read a file outside the repository.
+  printf 'secret\n' > "$TEST_TMP/outside.txt"
+  ln -s "$TEST_TMP/outside.txt" link.txt; git add link.txt; git commit -qm link
+  printf '#!/bin/sh\n[ -L link.txt ] && echo LIVE-LINK > "%s/link-state" || echo inert > "%s/link-state"\necho "No findings."\n' "$TEST_TMP" "$TEST_TMP" > "$TEST_TMP/bin/codex"
+  run bash "$SCRIPT" --base "$BASE" --head "$(git rev-parse HEAD)" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/link-state")" = inert ]
+}
+
+@test "codex review: a failed retry leaves no earlier answer at --out" {
+  # Fails if a run that stops early keeps the previous attempt's answer under the output name.
+  printf 'old answer\n' > "$TEST_TMP/out.txt"
+  run bash "$SCRIPT" --base no-such-ref --head "$HEAD_SHA" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 1 ] || false
+  [ ! -e "$TEST_TMP/out.txt" ]
 }
