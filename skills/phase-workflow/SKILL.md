@@ -9,9 +9,8 @@ license: MIT
 
 **`${SKILL_DIR}` is the folder holding this SKILL.md.** In every command below, replace the whole
 expression, `${SKILL_DIR}` or `${SKILL_DIR:?…}` with its braces, by that folder's absolute path
-before running it; it is not an environment variable any tool sets. Put a substituted value that holds `$`, a backtick, `"`, `\` or `'` in single quotes
-instead of the double quotes shown, writing each `'` inside it as `'\''`, so the shell passes
-it as written.
+before running it; it is not an environment variable any tool sets. Put a substituted value that holds `$`, a backtick, `"`, `\` or `!` in single quotes
+instead of the double quotes shown, and write any `'` inside it as `'\''`.
 A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
 `${SKILL_DIR}/../<skill>/<name>`.
 Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same
@@ -259,7 +258,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
    **The script exits 0 when pytest exited 1, and 1 for any other pytest exit.** Pytest's exit 1 is necessary, not sufficient. Inspect the output for the named assertion; fixture failures also return 1. A new module absent from the base yields an import failure, not a valid red. Audit that module at the saved task commit with a targeted mutation, or use a recorded TDD assertion red with an importable stub. If neither is available, the audit remains incomplete.
 
-   **The interpreter is absolute:** `--python`, by default the project's `.venv/bin/python`. Verify imports resolve to the worktree. If an editable install redirects them to the phase checkout, or the audit needs older dependency versions, build a throwaway environment outside the checkout with the base commit's dependencies, keep the audited package importing from the worktree (pytest's `pythonpath` or an editable install of the worktree), and pass its interpreter as `--python`.
+   **The interpreter is absolute:** `--python`, by default the project's `.venv/bin/python`. Verify imports resolve to the worktree. If an editable install redirects them to the phase checkout, or the audit needs older dependency versions, build a throwaway environment outside the checkout with the base commit's dependencies, keep the audited package importing from the worktree through a setting that resolves from where pytest runs, such as pytest's `pythonpath`, and pass its absolute path as `--python`.
 
    Copy the **test** across, never the fix. For a test that *documents* an open issue rather than closing one, verify it is genuinely `xfail`/`skip` with the issue ID attached and not quietly passing.
 

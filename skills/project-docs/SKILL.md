@@ -9,9 +9,8 @@ license: MIT
 
 **`${SKILL_DIR}` is the folder holding this SKILL.md.** In every command below, replace the whole
 expression, `${SKILL_DIR}` or `${SKILL_DIR:?…}` with its braces, by that folder's absolute path
-before running it; it is not an environment variable any tool sets. Put a substituted value that holds `$`, a backtick, `"`, `\` or `'` in single quotes
-instead of the double quotes shown, writing each `'` inside it as `'\''`, so the shell passes
-it as written.
+before running it; it is not an environment variable any tool sets. Put a substituted value that holds `$`, a backtick, `"`, `\` or `!` in single quotes
+instead of the double quotes shown, and write any `'` inside it as `'\''`.
 A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
 `${SKILL_DIR}/../<skill>/<name>`.
 Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same

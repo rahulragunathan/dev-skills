@@ -55,7 +55,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # --shared reads the repository's objects in place, so any commit in it can be checked out.
 # The clone and checkout ignore the user's and the system's git config, so no template hook,
-# hooksPath or filter driver runs and the files are the committed blobs; the clone's own config
+# hooksPath or filter driver runs; the files are the commit's, with only git's built-in attribute
+# conversions applied. The clone's own config
 # turns hooks off and checks symlinks out as plain files, for codex's git calls too.
 git_isolated() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
 git_isolated clone --quiet --shared --no-checkout --template= \

@@ -108,6 +108,11 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
   Source: gpt-6.2-sol:high (sol-c2-5, sol-c2-18).
 - Interrupting `codex-review.sh` does not stop the reviewer it started; the clone waits for it.
   Source: gpt-6.2-sol:high (sol-p2-c1-11).
+- `codex-review.sh`: an inherited `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_COUNT` can turn symlinks
+  back on, since the checkout's own `-c` moved to the clone in pass 2; `mv` can still move an
+  answer into a folder that appears at the last moment. `red-check.sh` takes `new-tests/.` as a
+  file and resolves a bare `--python` from the audit tree. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
 
@@ -329,6 +334,9 @@ A grouped entry: `roadmap.py` and `name_check.py`.
   encoded names, and HTML comments or blockquotes can hide text from it. Source:
   gpt-6.2-sol:high (sol-35, sol-36), gemini-4-neon-high (neon-c10-1, neon-c10-2, neon-c10-4 to
   neon-c10-9, neon-c10-18). This was KI-82 and KI-83.
+- The name check misses combined and attached options (`bash -euo pipefail x.sh`, `-O extglob`,
+  `python3 -c'pass'`), stdin modes and Node's long forms. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
 
@@ -404,6 +412,10 @@ A grouped entry for `tests/smoke-matrix.sh`.
   ran. Source: gpt-6.2-sol:high (sol-c3-6).
 - The Claude Code route loads the live checkout, so files git ignores there, and edits after the
   check, reach the session. Source: gpt-6.2-sol:high (sol-p2-c1-3).
+- The branch check accepts a ref ending in `refs/heads/<branch>`; the Codex route installs a
+  branch that can move after the check; the list match misses a bare `dev-skills@dev-skills`
+  line; the result reader reads 16 bytes and can follow a replaced file. Source:
+  gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
 
@@ -527,6 +539,10 @@ A grouped entry.
 - `gemini-loop.sh` takes an availability phrase anywhere in agy's stderr as a refusal and moves
   down a rung, without the confirming probe `codex-loop.sh` runs. Source: `/code-review high`,
   pre-setup.
+- The rung readers block on a FIFO named `rungs` and accept a label rebuilt from a NUL byte; the
+  rung grammar lets `m1:-x` through; `gemini-loop.sh` accepts a whitespace-only prompt; the Codex
+  prompt check's `grep` takes a file named `--`. Source: gpt-6.2-sol:high, gemini-4-neon-high
+  (pass 3).
 
 ### Steps To Reproduce
 
@@ -648,6 +664,9 @@ production boundaries.
   space or a `$` breaks the fixture rather than the code. Source: gpt-6.2-sol:high (sol-c3-13).
 - The new review-loop and codex-review fixtures also write paths into generated shell stubs.
   Source: gpt-6.2-sol:high (sol-p2-c2-5).
+- Pass 2's tests do not reach `--` in the name check, the Codex cleanup's new position, or the
+  `codex-review.sh` and `red-check.sh` fixes of that pass; the rung test dropped its message
+  assertions. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
 
