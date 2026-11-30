@@ -17,6 +17,7 @@
 # since stderr can change at any time. An unfinished attempt with a later attempt
 # of the same chunk is reported as superseded, not running.
 set -u
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 dir="$1"; pass="$2"
 now="$(date +%s)"
 mins() { echo $(( (now - $(stat -f %m "$1" 2>/dev/null || stat -c %Y "$1")) / 60 )); }

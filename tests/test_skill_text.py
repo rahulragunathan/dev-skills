@@ -6,10 +6,14 @@ Two hazards come from how the skills are read rather than what they say:
 - The Bash tool runs the user's login shell, often zsh, which reads some bash
   constructs differently (KI-74).
 """
+import os
 import pathlib
 import re
 import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -911,6 +915,30 @@ class SkillDirTest(unittest.TestCase):
                     if flag not in usage:
                         problems.append(f"{skill.parent.name}: {m.group(1)} takes no {flag}")
         self.assertEqual(problems, [])
+
+    def test_scripts_find_their_siblings_from_a_copy_at_a_path_with_a_space(self):
+        # Fails if a script needs CLAUDE_PLUGIN_ROOT, or splits its own path at a space, to find
+        # what sits beside it: --help must work for every script SKILL.md calls, and discovery.sh must reach
+        # codex-ladder.py and gemini-ladder.py and write its rung file.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "plugin copy"
+            shutil.copytree(ROOT / "skills", copy / "skills")
+            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_ROOT", "SKILL_DIR")}
+            env["PATH"] = "/usr/bin:/bin"   # no agy: discovery reports it and still writes the file
+            failures = []
+            documented = {(skill.parent / m.group(1)).resolve().relative_to(ROOT / "skills")
+                          for skill in SKILLS for m in self.INVOCATION.finditer(skill.read_text())}
+            for script in sorted(copy / "skills" / rel for rel in documented):
+                r = subprocess.run(["bash", str(script), "--help"], env=env, capture_output=True, text=True)
+                if r.returncode != 0:
+                    failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
+            pad = pathlib.Path(tmp) / "review pad"
+            r = subprocess.run(["bash", str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+                                "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
+                               env=env, capture_output=True, text=True)
+            if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+                failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
+            self.assertEqual(failures, [])
 
 if __name__ == "__main__":
     unittest.main()

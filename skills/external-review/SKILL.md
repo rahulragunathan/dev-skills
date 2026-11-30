@@ -9,6 +9,8 @@ description: Independent external review from OpenAI Codex and Google Gemini at 
 that folder's absolute path before running it; it is not an environment variable any tool sets.
 A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
 `${SKILL_DIR}/../<skill>/<name>`.
+Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same
+skill under `<skill>` alone.
 
 Independent reviews from Codex and Gemini at three junctures: **plan** (before implementation), **phase** (branch diff before hand-off), **repo** (current state, no in-flight branch). Both eligible reviewers run each time; findings are verified, then presented in the standard findings table with a disposition for every row.
 

@@ -20,6 +20,7 @@
 # Exit 0 when the pruned root is ready; exit 1 on any refusal or failure.
 
 set -uo pipefail
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
 # stdout is exclusively the successful root path, including in command substitution.
 exec 3>&1 1>&2

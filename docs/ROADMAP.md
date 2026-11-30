@@ -23,14 +23,13 @@ prepared, or `[Unreleased]` where none is. An
 item dropped rather than built moves to "Decisions taken and not taken". IDs are never
 reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-11-29 (roadmap reset after a fresh review)
+**Last Updated**: 2026-11-29 (pre-setup batch)
 
 ## Status
 
-The four skills are in daily use. Next is a pre-setup batch: KI-150, KI-164 and ENH-48, so the
-skills run from Codex and Antigravity, installed as plugins there too. Then Codex and Antigravity
-setup, with ENH-47. Then the design-review stage, which owns KI-151 and is given the most time.
-The rest is grouped edge cases.
+The four skills are in daily use, in Claude Code, Codex and Antigravity. Next is Codex and
+Antigravity setup, with ENH-47. Then the design-review stage, which owns KI-151 and is given the
+most time. The rest is grouped edge cases.
 
 ## Known Issues
 
@@ -39,8 +38,6 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
-| [KI-150](KNOWN_ISSUES.md#ki-150) | Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set | Almost Always | High |
-| [KI-164](KNOWN_ISSUES.md#ki-164) | Phase end requires review commands only Claude Code has | Almost Always | High |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-152](KNOWN_ISSUES.md#ki-152) | Edge cases in capture.sh and codex-root.sh | Rare | High |
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |

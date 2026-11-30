@@ -11,6 +11,8 @@ license: MIT
 that folder's absolute path before running it; it is not an environment variable any tool sets.
 A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
 `${SKILL_DIR}/../<skill>/<name>`.
+Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same
+skill under `<skill>` alone.
 
 The roadmap files are optional. A repository has them only when the user asked for them.
 
