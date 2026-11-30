@@ -160,3 +160,25 @@ review() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/link-state")" = "$(printf 'inert\ninert')" ]
 }
+
+@test "codex review: a filter from the environment's git config does not run at checkout" {
+  # Fails if git_isolated keeps GIT_CONFIG_PARAMETERS, so a smudge filter it names runs during the
+  # checkout: the checkout's own -c settings cannot mask a key they do not set.
+  printf '*.dat filter=probe\n' > .gitattributes; printf 'x\n' > f.dat
+  git add .gitattributes f.dat; git commit -qm filter
+  FAKE_ANSWER="No findings." GIT_CONFIG_PARAMETERS="'filter.probe.smudge=touch $TEST_TMP/SMUDGED; cat' 'filter.probe.required=false'" \
+    run bash "$SCRIPT" --base "$BASE" --head "$(git rev-parse HEAD)" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/SMUDGED" ]
+}
+
+@test "codex review: the reviewer's git sees neither the environment's nor the global config" {
+  # Fails if codex inherits GIT_CONFIG_PARAMETERS or the user's global config, where a setting
+  # such as core.fsmonitor runs a command on its git calls.
+  printf '[core]\n\tfsmonitor = /nonexistent-monitor\n' > "$TEST_TMP/global.gitconfig"
+  printf '#!/bin/sh\n{ printf "params=%%s\\n" "${GIT_CONFIG_PARAMETERS:-}"; printf "fsmonitor=%%s\\n" "$(git config --get core.fsmonitor)"; } > "%s/codex-env"\necho "No findings."\n' "$TEST_TMP" > "$TEST_TMP/bin/codex"
+  GIT_CONFIG_GLOBAL="$TEST_TMP/global.gitconfig" GIT_CONFIG_PARAMETERS="'core.fsmonitor=/also-not'" \
+    run bash "$SCRIPT" --base "$BASE" --head "$HEAD_SHA" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/codex-env")" = "$(printf 'params=\nfsmonitor=')" ]
+}

@@ -68,7 +68,9 @@ git_isolated clone --quiet --shared --no-checkout --template= \
   || { echo "CANNOT CHECK OUT $HEAD_SHA — stop"; exit 1; }
 
 rc=0
-( cd "$WT/tree" && unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT && codex review --base "$BASE_SHA" -c sandbox_mode='"read-only"' \
+# The reviewer's own git calls get the same isolation as the checkout.
+( cd "$WT/tree" && unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT \
+    && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 && codex review --base "$BASE_SHA" -c sandbox_mode='"read-only"' \
     -c "model=\"$slug\"" -c "model_reasoning_effort=\"$effort\"" ) > "$PART" 2> "$LOG" < /dev/null || rc=$?
 # A completed pass has an answer: some text that is not whitespace.
 if [ "$rc" = 0 ] && grep -q '[^[:space:]]' "$PART" 2>/dev/null; then
