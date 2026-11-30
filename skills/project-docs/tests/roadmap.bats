@@ -9,6 +9,8 @@
 
 setup() {
   export TEST_TMP="$(mktemp -d)"
+  # The skill's documented blocks name its helpers from ${SKILL_DIR}, the folder holding SKILL.md.
+  export SKILL_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
   export DOCS="$TEST_TMP/docs"
   # roadmap.py keeps recovery copies in the temporary folder; this one is cleaned up.
   export TMPDIR="$TEST_TMP/tmp"

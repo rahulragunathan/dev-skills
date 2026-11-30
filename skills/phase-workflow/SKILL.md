@@ -7,6 +7,11 @@ license: MIT
 
 # phase-workflow
 
+**`${SKILL_DIR}` is the folder holding this SKILL.md.** In every command below, replace it with
+that folder's absolute path before running it; it is not an environment variable any tool sets.
+A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
+`${SKILL_DIR}/../<skill>/<name>`.
+
 Phase-based development for solo projects. One feature branch per phase, cut `--no-track` from the repository's detected default branch (§2 step 1). **Work is committed per task as it goes, onto a draft pull request opened at phase start.** The PR is the gate: it goes ready-for-review at phase end, and sign-off is what authorizes the merge. Four checkpoints: **plan review** (before the user approves the plan), **phase start** (after approval), **phase end** (retrospective + hand-off), **post-sign-off** (merge cycle).
 
 The rules below are this skill's defaults. Where the user's or the project's own standards say something different, theirs win; otherwise both apply.
@@ -54,7 +59,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    command -v gh >/dev/null || { echo "GH MISSING — stop"; exit 1; }
    ORIGIN_URL="$(git remote get-url origin)"
    ORIGIN_PUSH_URL="$(git remote get-url --push origin)"
-   bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
      --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
    REPO="$(gh repo view "$ORIGIN_URL" --json nameWithOwner --jq .nameWithOwner)"
    DEFAULT_BRANCH="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name // empty')"
@@ -86,7 +91,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    # it forked: a reused branch name must not inherit an old phase's record.
    HEAD_SHA="$(git rev-parse --verify "refs/heads/$PHASE_BRANCH^{commit}")"
    RECORDED="$(git show "${HEAD_SHA}:docs/PHASE_RECORD.md" \
-     | python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get PHASE_BRANCH)" || RECORDED=""
+     | python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py" get PHASE_BRANCH)" || RECORDED=""
    FORK="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$HEAD_SHA")" || { echo "NO FORK POINT — stop"; exit 1; }
    CHANGED=0; git diff --quiet "$FORK" "$HEAD_SHA" -- docs/PHASE_RECORD.md || CHANGED=$?   # 1 differs; more is an error
    git diff --quiet "$HEAD_SHA" -- docs/PHASE_RECORD.md && [ "$RECORDED" = "$PHASE_BRANCH" ] && [ "$CHANGED" -eq 1 ] \
@@ -145,7 +150,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
      ```bash
      # fence: dependency-scan
-     python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/dependency-scan.py" --root .
+     python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/dependency-scan.py" --root .
      ```
 
      It reads only the committed lockfiles, with `osv-scanner`, and sends package names and versions (never source) to the OSV database; a private package name can still identify an internal service, so pass `--offline` with a downloaded database where that matters. Exit 0 is clean or nothing to scan, 1 is findings, 3 is a coverage gap (a manifest with no lockfile, a file with no packages, an unpinned requirement), and 2 is a scanner that is missing or failed. Each finding and gap joins the review record like any other finding (below); use a test where behaviour changes. Upgrade the vulnerable dependency. For a coverage gap, supply the input the scanner names. Rescan the committed fix before marking either row `Fixed In Phase`. A missing scanner is reported like a missing review CLI and never blocks the gate. Run it again before the gate if any dependency file or `osv-scanner.toml` changed after it ran, and say which commit it scanned: online advisories change over time. Change it in `dependency-scan.py` and verify it with `tests/dependency-scan.bats`.
@@ -181,7 +186,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    change elsewhere is not its to put back.
 
    ```bash
-   bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/mutation-restore.sh" \
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/mutation-restore.sh" \
      "<task-sha>" "<file>" '<sed-expression>' <test-command...>
    ```
 
@@ -259,7 +264,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
    A test with no valid red is fixed or deleted — never carried — and any issue it claimed to close does not move to CHANGELOG until a test that does discriminate exists. Report the tests without a `Red:` line and the result of each mutation; a phase where every new test has its line says so.
 4. **Documentation pass — holistic, not delta.** Check every doc against the code *as it now stands*, fixing drift from earlier phases too:
-   - **Run `project-docs`' name check** (`python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .`). It reads the tracked Markdown except history (CHANGELOG, dated plans and specs), templates and test input; the reads below cover the rest. It is advisory: fix each item it lists or mark it with an ignore comment. It cannot catch a false claim.
+   - **Run `project-docs`' name check** (`python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/../project-docs/name_check.py" --root .`). It reads the tracked Markdown except history (CHANGELOG, dated plans and specs), templates and test input; the reads below cover the rest. It is advisory: fix each item it lists or mark it with an ignore comment. It cannot catch a false claim.
    - **Read in full every doc that names something this phase added, changed, renamed or removed.** The diff gives the list: grep the docs for each changed name. Also read in full any doc found wrong during the phase, whatever the reason.
    - **README.md** — setup and usage; rewrite clean-slate when stale.
    - **docs/ARCHITECTURE.md** — **records and explains every diagram the project has**, one short section each saying what it depicts and when to regenerate it, not a bare embed. Regenerate each one with `drawio:create-diagram` and compare against the generator committed at §2 (commit the `.drawio` source, generator script, and rendered PNG). **Drift-check the generator, not the PNG** — its box and edge labels are string literals naming modules and files, so they drop into the identifier check below, while a PNG is opaque to it. Catch a stale render mechanically: regenerate, then `git status`; if the PNG changes it was already out of date with its own source.
@@ -372,7 +377,7 @@ what remains expired.
      VERSION="$(git show "${INSPECTED}:CHANGELOG.md" | grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' | tr -d '#[] ' || true)"
      # The first table is this repository's phase; phase-record.py reads it and nothing below it.
      RECORD="$(git show "${INSPECTED}:docs/PHASE_RECORD.md")"
-     READ="$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py"
+     READ="${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py"
      GOT_REPO="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get REPO)" || GOT_REPO=""
      GOT_PR="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get PR)" || GOT_PR=""
      GOT_RELEASE="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get Release)" || GOT_RELEASE=""
@@ -397,7 +402,7 @@ what remains expired.
      set -euo pipefail
      : "${PHASE_BRANCH:?load PHASE_BRANCH from the record first}"
      [ -z "$(git status --porcelain)" ] || { echo "TREE DIRTY — commit the work first"; exit 1; }
-     python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" reset \
+     python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py" reset \
        < docs/PHASE_RECORD.md > docs/PHASE_RECORD.md.new
      mv docs/PHASE_RECORD.md.new docs/PHASE_RECORD.md
      git add docs/PHASE_RECORD.md
@@ -419,7 +424,7 @@ what remains expired.
      [ "$BRANCH" = "$PHASE_BRANCH" ] || { echo "WRONG BRANCH — stop"; exit 1; }
      LOCAL_SHA="$(git rev-parse --verify HEAD)"
      [ "$LOCAL_SHA" = "$INSPECTED" ] || { echo "HEAD MOVED SINCE THE POST-REVIEW CHECK — run it again"; exit 1; }
-     bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
        --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
      [ "$(gh repo view "$ORIGIN_URL" --json nameWithOwner --jq .nameWithOwner)" = "$REPO" ] \
        && [ "$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" = "$DEFAULT_BRANCH" ] \
@@ -516,7 +521,7 @@ has a newer one:
 
 ```bash
 # fence: mid-scan
-MID="$(python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/bats_assertions.py" --count-mid skills/*/tests/*.bats)" \
+MID="$(python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/bats_assertions.py" --count-mid skills/*/tests/*.bats)" \
   || { echo "SCAN FAILED — the gate proves nothing"; exit 1; }
 [ "$MID" -eq 0 ] || { echo "MID ASSERTIONS PRESENT: $MID — list them without --count-mid"; exit 1; }
 ```
@@ -564,7 +569,7 @@ refs. Use this mode at the gate and before each publication or deletion below; t
 the remote-check logic.
 
 ```bash
-bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
   --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL" || exit 1
 ```
 
@@ -613,7 +618,7 @@ bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
           --jq 'if .state=="MERGED" and .mergeCommit then .mergeCommit.oid else empty end')"
    [ -n "$SHA" ] || { echo "NOT MERGED — stop; do not tag"; exit 1; }
    git check-ref-format "refs/tags/$TAG"
-   bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
      --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
    git fetch origin
    git cat-file -e "$SHA^{commit}"
@@ -637,7 +642,7 @@ bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
      git tag "$TAG" "$SHA"
    fi
    if [ -z "$REMOTE_TAG" ]; then
-     bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
        --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
      git push origin "$TAG_REF:$TAG_REF" || { echo "TAG PUSH FAILED — retain local tag; resume step 5"; exit 1; }
    fi
@@ -655,7 +660,7 @@ bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
    REMOTE_HEAD="$(git ls-remote --heads origin "refs/heads/$PHASE_BRANCH" | cut -f1)"
    if [ -n "$REMOTE_HEAD" ]; then
      [ "$REMOTE_HEAD" = "$APPROVED_SHA" ] || { echo "BRANCH ADVANCED — retain it"; exit 1; }
-     bash "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/publish-release.sh" \
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
        --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
      git push --force-with-lease="refs/heads/$PHASE_BRANCH:$APPROVED_SHA" origin ":refs/heads/$PHASE_BRANCH"
    fi

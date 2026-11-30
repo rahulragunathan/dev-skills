@@ -82,7 +82,7 @@ class ZshTrapLintTest(unittest.TestCase):
 class FenceMarkerTest(unittest.TestCase):
     # The fences the suites run; a missing marker would leave its tests selecting nothing.
     REQUIRED = {
-        "external-review": {"ladder-wrappers", "discovery", "codex-loop", "gemini-loop", "probe", "failure-probe"},
+        "external-review": {"failure-probe"},
         "phase-workflow": {"first-push", "after-review", "record-check", "gate", "publish-record", "release-tag",
                            "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan", "record-reset"},
         "project-docs": {"roadmap-close"},
@@ -448,7 +448,7 @@ class PolicyGapTest(unittest.TestCase):
     def test_reviewer_steps_require_the_sandbox_helper(self):
         # Fails if triage allows a direct command or silently skips verification.
         step = self.er.split("2. **Steps To Reproduce are evidence")[1].split("3. **In phase and repo mode")[0]
-        self.assertIn('only through `"$CLAUDE_PLUGIN_ROOT/skills/external-review/repro-sandbox.sh" FIXTURE -- CMD [ARG...]`', step)
+        self.assertIn('only through `"${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/repro-sandbox.sh" FIXTURE -- CMD [ARG...]`', step)
         self.assertIn("verify by reading and record that method in the note", step)
 
     def test_ki_107_the_whole_record_is_sanitised(self):
@@ -511,8 +511,7 @@ class PolicyGapTest(unittest.TestCase):
 
     def test_ki_111_codex_loop_writes_its_state(self):
         # Fails if the Codex loop leaves no end state for progress to read.
-        text = ER.read_text()
-        fence = text[text.index("# fence: codex-loop"):text.index("# fence: gemini-loop")]
+        fence = (ER.parent / "codex-loop.sh").read_text()
         for state in ("done", "failed", "unavailable"):
             with self.subTest(state=state):
                 self.assertIn(f'echo {state} > "$STATE"', fence)
@@ -864,10 +863,10 @@ class StrongestPerReviewerTest(unittest.TestCase):
     """Asking for Astra must not also switch Gemini to Carbon, and the reverse (KI-158)."""
 
     def test_each_ladder_has_its_own_strongest_switch(self):
-        # Fails if one variable feeds --strongest to both ladders.
-        code = fence(ER, "discovery")
-        codex = next(line for line in code.splitlines() if "codex_ladder --effort" in line)
-        gemini = next(line for line in code.splitlines() if "gemini_ladder --effort" in line)
+        # Fails if one switch feeds --strongest to both ladders.
+        code = (ER.parent / "discovery.sh").read_text()
+        codex = next(line for line in code.splitlines() if "codex-ladder.py\" \"$CACHE\"" in line)
+        gemini = next(line for line in code.splitlines() if "gemini-ladder.py\" --effort" in line)
         self.assertIn("$CODEX_STRONGEST", codex)
         self.assertIn("$GEMINI_STRONGEST", gemini)
         self.assertNotRegex(code, r"\$STRONGEST\b")
@@ -880,6 +879,38 @@ class PhaseRecordResetTest(unittest.TestCase):
         # Fails if a resumed §4 reads the reset record at the approved head, which holds no values.
         four = flat(PW.read_text()).split("## 4. Post-sign-off merge cycle")[1]
         self.assertIn('git show "${APPROVED_SHA}^:docs/PHASE_RECORD.md"', four)
+
+
+class SkillDirTest(unittest.TestCase):
+    """Helpers are named from ${SKILL_DIR}, which every tool can resolve, never CLAUDE_PLUGIN_ROOT (KI-150)."""
+
+    PLUGIN_ROOT_USE = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/")
+    INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:[^\n`]|\\\n)*)')
+
+    def test_no_skill_names_a_helper_from_the_plugin_root(self):
+        # Fails if a SKILL.md, script or module still builds a path from CLAUDE_PLUGIN_ROOT, which
+        # Codex and Antigravity do not set. name_check.py only recognises the form in other repos.
+        paths = [p for p in sorted(ROOT.glob("skills/*/*")) if p.suffix in (".md", ".sh", ".py")
+                 and p.name != "name_check.py"]
+        uses = [f"{p.relative_to(ROOT)}:{n}" for p in paths
+                for n, line in enumerate(p.read_text().splitlines(), 1) if self.PLUGIN_ROOT_USE.search(line)]
+        self.assertEqual(uses, [])
+
+    def test_every_documented_script_call_matches_the_script(self):
+        # Fails if a SKILL.md calls a script that is not there, or passes a --flag the script's
+        # usage does not name, so the documented call and the script have drifted apart.
+        problems = []
+        for skill in SKILLS:
+            for m in self.INVOCATION.finditer(skill.read_text()):
+                script = (skill.parent / m.group(1)).resolve()
+                if not script.is_file():
+                    problems.append(f"{skill.parent.name}: {m.group(1)} is missing")
+                    continue
+                usage = script.read_text()
+                for flag in re.findall(r"(?<![\w-])--[a-z][\w-]*", m.group(2)):
+                    if flag not in usage:
+                        problems.append(f"{skill.parent.name}: {m.group(1)} takes no {flag}")
+        self.assertEqual(problems, [])
 
 if __name__ == "__main__":
     unittest.main()

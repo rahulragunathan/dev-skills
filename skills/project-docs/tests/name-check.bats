@@ -653,3 +653,25 @@ PY
   [ "$status" -eq 0 ] || false
   [ -z "$output" ] || false
 }
+
+@test "a SKILL_DIR path is checked from the doc's own folder" {
+  # Fails if "${SKILL_DIR}/..." is skipped, or read from the root instead of the folder holding
+  # the doc, which is what the skills tell an agent it means.
+  put skills/a/run.sh 'echo'
+  put skills/b/tool.py 'pass'
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR:?set it}/run.sh" x`, `bash "${SKILL_DIR}/gone.sh" y` and `python3 -I "${SKILL_DIR}/../b/tool.py"` and `python3 -I "${SKILL_DIR}/../b/lost.py"`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"missing command skills/a/gone.sh"* ]] || false
+  [[ "$output" == *"missing command skills/b/lost.py"* ]] || false
+  [[ "$output" != *"run.sh"* ]] || false
+  [[ "$output" != *"tool.py"* ]]
+}
+
+@test "a SKILL_DIR path that leaves the repository is reported" {
+  # Fails if "${SKILL_DIR}/../../.." reaches outside the repository and passes unchecked.
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR}/../../../outside.sh" x`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"outside.sh"* ]]
+}

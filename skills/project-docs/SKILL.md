@@ -7,6 +7,11 @@ license: MIT
 
 # project-docs
 
+**`${SKILL_DIR}` is the folder holding this SKILL.md.** In every command below, replace it with
+that folder's absolute path before running it; it is not an environment variable any tool sets.
+A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
+`${SKILL_DIR}/../<skill>/<name>`.
+
 The roadmap files are optional. A repository has them only when the user asked for them.
 
 ## Roadmap file rules (summary — the templates are canonical)
@@ -49,8 +54,8 @@ edit, run its reconciliation check for IDs, destinations, ratings and ordering:
 
 ```bash
 # fence: roadmap-close
-python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" close "<entry-id>" || exit 1
-python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" check || exit 1
+python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/roadmap.py" close "<entry-id>" || exit 1
+python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/roadmap.py" check || exit 1
 ```
 
 A refusal leaves the close incomplete. Resolve the reported inconsistency before retrying;
@@ -77,7 +82,7 @@ Where the user's or the project's own standards say something different, theirs 
 When the user asks for roadmap files ("set up the roadmap files here with project-docs"):
 
 ```bash
-python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/roadmap.py" init || exit 1
+python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/roadmap.py" init || exit 1
 ```
 
 `init` creates whichever of the four files are missing, from the templates without their example
@@ -95,7 +100,7 @@ table of the review that found it.
 commands, flags and roadmap IDs, and Markdown links with their anchors.
 
 ```bash
-python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .
+python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/name_check.py" --root .
 ```
 
 - **It is advisory.** Fix each item it lists, or mark it with
@@ -105,7 +110,8 @@ python3 -I "$CLAUDE_PLUGIN_ROOT/skills/project-docs/name_check.py" --root .
   script whose command names it. Flags of external tools are not checked.
 - **What counts.** A backticked path counts when it has a `/` and starts at `.`, `..`, a folder
   beside the doc or a top-level entry of the repository; then it must exist. A path written
-  from `"$CLAUDE_PLUGIN_ROOT/..."` is read from the repository root. A command counts in four
+  from `"${SKILL_DIR}/..."` is read from the folder holding the doc, and one written from the
+  plugin root variable Claude Code sets is read from the repository root. A command counts in four
   shapes: a path-shaped script, which must exist and define any `--flag` it is given; an
   interpreter followed by such a script; a bare `.py` or `.sh` name, alone or after an
   interpreter, matched against the tracked files' names (one match is that script, none is a

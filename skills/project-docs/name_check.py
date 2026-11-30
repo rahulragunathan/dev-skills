@@ -53,6 +53,8 @@ REFUSE = re.compile(r"(?<![\w\]])\[([^\[\]\n]+)\]\[([^\[\]\n]*)\]")  # not an in
 SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh)")
 # The plugin's own root, as the skills spell it in commands.
 PLUGIN_ROOT = re.compile(r"^\$\{?CLAUDE_PLUGIN_ROOT\}?/")
+# `${SKILL_DIR}`, optionally with a `:?message` guard: the folder holding the doc that names it.
+SKILL_DIR = re.compile(r"^\$\{SKILL_DIR(?::\?[^}]*)?\}/")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 HTML_ID = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
 DETAIL_FILES = {prefix: f"docs/{name}" for prefix, name in FILES.items()}
@@ -209,11 +211,20 @@ def visible_lines(text: str) -> list[str]:
 
 # Marks a path written from "$CLAUDE_PLUGIN_ROOT/...": it is read from the root only.
 ROOTED = "\0root/"
+# Marks a path written from "${SKILL_DIR}/...": it is read from the doc's own folder only.
+SKILLED = "\0skill/"
 
 
 def path_token(token: str) -> str | None:
     """The path a backticked token names, or None when it is not path-shaped."""
     token = SUFFIX.sub("", token.strip("\"'"))
+    skilled = SKILL_DIR.match(token)
+    if skilled:
+        rest = token[skilled.end():]
+        if (not rest or rest.startswith("/") or "//" in rest or "..." in rest.split("/")
+                or SCHEME.match(rest) or NOT_A_PATH & set(rest)):
+            return None
+        return SKILLED + rest
     rooted = PLUGIN_ROOT.match(token)
     if rooted:
         token = token[rooted.end():]
@@ -234,6 +245,9 @@ def locate(repo: Repo, token: str | None, doc_dir: str) -> str | None:
         return None
     if token.startswith(ROOTED):
         return os.path.normpath(token[len(ROOTED):])
+    if token.startswith(SKILLED):
+        # A path that climbs out of the repository is returned as it is, so it is reported missing.
+        return os.path.normpath(os.path.join(doc_dir, token[len(SKILLED):]))
     first = token.split("/", 1)[0]
     from_doc = os.path.normpath(os.path.join(doc_dir, token))
     if first in (".", "..") or repo.present(os.path.join(doc_dir, first)):
@@ -325,11 +339,15 @@ def check_command(repo, words, doc_dir, found) -> str | None:
     script = locate(repo, path_token(first), doc_dir)
     args = words[1:]
     if not script and first in INTERPRETERS:
-        operand = locate(repo, path_token(words[1]), doc_dir)
+        # Skip the interpreter's own options, such as `python3 -I`, to reach the script.
+        at = 1
+        while at < len(words) - 1 and words[at].startswith("-"):
+            at += 1
+        operand = locate(repo, path_token(words[at]), doc_dir)
         if operand:
-            first, script, args = words[1], operand, words[2:]
-        elif SCRIPT_NAME.fullmatch(words[1]):
-            first, args = words[1], words[2:]
+            first, script, args = words[at], operand, words[at + 1:]
+        elif SCRIPT_NAME.fullmatch(words[at]):
+            first, args = words[at], words[at + 1:]
     if not script and SCRIPT_NAME.fullmatch(first):
         # `python3 roadmap.py` or `roadmap.py run`: one tracked file of that name is
         # the script; none is a missing command; two cannot be told apart.

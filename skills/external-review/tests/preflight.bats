@@ -346,36 +346,46 @@ for a in "$@"; do [ "$a" = --effort ] \&\& { echo "error: --model x conflicts wi
   [[ "$output" == *"gemini"*"READY"* ]]
 }
 
+# probe_setup <codex rungs> <gemini rungs>: probe.sh copied beside a fake preflight.sh that
+# records its argument vector (or touches PROBED), with a rung file in $TEST_TMP.
+probe_setup() {
+  mkdir -p "$TEST_TMP/er"
+  cp "$BATS_TEST_DIRNAME/../probe.sh" "$TEST_TMP/er/"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/probe-args"\ntouch "%s/PROBED"\n' "$TEST_TMP" "$TEST_TMP" \
+    > "$TEST_TMP/er/preflight.sh"
+  printf 'codex %s\ngemini %s\n' "$1" "$2" > "$TEST_TMP/rungs"
+}
+
 @test "the documented probe block still probes Codex when the Gemini ladder is empty" {
-  # Fails if an empty ladder aborts the block before the other reviewer is probed.
-  mkdir -p "$TEST_TMP/plugin/skills/external-review"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/probe-args"\n' "$TEST_TMP" \
-    > "$TEST_TMP/plugin/skills/external-review/preflight.sh"
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'probe')
-pathlib.Path(sys.argv[2]).write_text('CODEX_RUNGS="fixture:high"\nGEMINI_RUNGS=""\n' + block)
-PY
-  ROOT="$TEST_TMP" CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/probe.sh"
+  # Fails if an empty ladder aborts the probe before the other reviewer is probed.
+  probe_setup fixture:high ""
+  run bash "$TEST_TMP/er/probe.sh" --scratchpad "$TEST_TMP" --root "$TEST_TMP"
   [ -f "$TEST_TMP/probe-args" ] || false
   grep -Fx 'fixture:high' "$TEST_TMP/probe-args"
 }
 
-# discovery_script <codex_ladder body> <gemini_ladder body>: the documented
-# discovery block with both ladder functions stubbed, under errexit, ending
-# with a line that prints both rung lists.
-discovery_script() {   # $3 = agy_models body, default: one model listed
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/discover.sh" "$1" "$2" "${3:-echo gemini-4-neon-high;}" "$TEST_TMP" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'discovery').replace('<scratchpad>', sys.argv[6])
-prelude = ('set -e\n'
-           'codex_ladder() { ' + sys.argv[3] + ' }\n'
-           'gemini_ladder() { ' + sys.argv[4] + ' }\n'
-           'agy_models() { ' + sys.argv[5] + ' }\n')
-pathlib.Path(sys.argv[2]).write_text(prelude + block + 'echo "codex=[$CODEX_RUNGS] gemini=[$GEMINI_RUNGS]"\n')
-PY
+# discovery_script <codex_ladder body> <gemini_ladder body> [agy models body]: discovery.sh,
+# copied beside fake ladders that run the given shell bodies, and a fake agy on PATH. It writes
+# $TEST_TMP/discover.sh, which runs discovery.sh at EFFORT and prints both rung lists from the
+# rung file it wrote. The fake codex ladder drops the cache path, its first argument.
+discovery_script() {
+  local er="$TEST_TMP/er"
+  mkdir -p "$er" "$TEST_TMP/sp"
+  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$er/"
+  fake_ladder() {   # $1 = file, $2 = shell body, $3 = how many leading args to drop
+    printf 'import subprocess, sys\nbody = %s\nsys.exit(subprocess.run(["bash", "-c", body, "ladder", *sys.argv[1 + %s:]]).returncode)\n' \
+      "$(printf '%s' "$2" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" "$3" > "$1"
+  }
+  fake_ladder "$er/codex-ladder.py" "f() { $1 }; f \"\$@\"" 1
+  fake_ladder "$er/gemini-ladder.py" "f() { $2 }; f \"\$@\"" 0
+  printf '#!/usr/bin/env bash\n[ "$1" = models ] || exit 2\nf() { %s }\nf\n' "${3:-echo gemini-4-neon-high;}" > "$BIN/agy"
+  chmod +x "$BIN/agy"
+  cat > "$TEST_TMP/discover.sh" <<SH
+EFFORT=high
+bash "$er/discovery.sh" --scratchpad "$TEST_TMP/sp" --effort "\$EFFORT" || exit \$?
+c="\$(sed -n 's/^codex //p' "$TEST_TMP/sp/rungs")"; g="\$(sed -n 's/^gemini //p' "$TEST_TMP/sp/rungs")"
+echo "codex=[\$c] gemini=[\$g]"
+SH
 }
 
 @test "a failed Codex discovery still runs Gemini discovery under errexit" {
@@ -401,23 +411,12 @@ PY
   [[ "$output" == *"codex=[] gemini=[gemini-4-neon-high]"* ]]
 }
 
-# Fails if the documented Gemini loop accepts exit 0 and a non-empty answer
-# when agy reports on stderr that it cut the turn short: the partial list then
-# counts as coverage and can satisfy the review loop's stop rule.
+# Fails if the Gemini loop accepts exit 0 and a non-empty answer when agy reports on stderr that
+# it cut the turn short: the partial list then counts as coverage and can satisfy the review
+# loop's stop rule.
 @test "the documented Gemini loop does not accept a partial answer as coverage" {
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/gemini.sh" "$TEST_TMP" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'gemini-loop')
-prelude = ('GEMINI_RUNGS="gemini-4-neon-high"\n'
-           'agy() { echo "1. **[High]** a finding cut off mid"; '
-           'echo "[agy] print timeout after 25m0s with turn in progress; returning partial output" >&2; return 0; }\n')
-block = (block.replace('<scratchpad>', sys.argv[3]).replace('<mode>', 'phase')
-         .replace('<n>', '1').replace('<chunk>', '1').replace('<attempt>', '1'))
-pathlib.Path(sys.argv[3], 'gemini_prompt_p1_c1.txt').write_text('prompt')
-pathlib.Path(sys.argv[3], 'gemini_prompt_p1.txt').write_text('prompt')
-pathlib.Path(sys.argv[2]).write_text(prelude + block)
-PY
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'echo "1. **[High]** a finding cut off mid"; echo "[agy] print timeout after 25m0s with turn in progress; returning partial output" >&2; return 0;' 1 gemini-4-neon-high
   run bash "$TEST_TMP/gemini.sh"
   [[ "$output" == *"incomplete"* ]] || false
   [ ! -s "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ]
@@ -426,26 +425,16 @@ PY
 # Fails if every Gemini chunk reads one prompt file, so a retry or a parallel
 # run can answer another chunk's material under this chunk's name.
 @test "the documented Gemini loop reads a prompt file per chunk" {
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'gemini-loop')
-assert 'gemini_prompt_p<n>_c<chunk>.txt' in block, block
-PY
+  grep -qF 'gemini_prompt_p${N}_c${CHUNK}.txt' "$BATS_TEST_DIRNAME/../gemini-loop.sh"
 }
 
-# gemini_loop <agy body>: the documented Gemini loop with agy stubbed, one rung,
-# pass 1 chunk 1, writing into $TEST_TMP.
+# gemini_loop <agy body> [chunk] [rungs]: gemini-loop.sh with agy faked on PATH (the body sees
+# agy's arguments as $1..), pass 1, writing into $TEST_TMP. The rungs default to two.
 gemini_loop() {
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/gemini.sh" "$TEST_TMP" "$1" "${2:-1}" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'gemini-loop')
-prelude = 'GEMINI_RUNGS="gemini-4-neon-high gemini-4-argon-high"\nagy() { ' + sys.argv[4] + ' }\n'
-block = (block.replace('<scratchpad>', sys.argv[3]).replace('<mode>', 'phase')
-         .replace('<n>', '1').replace('<chunk>', sys.argv[5]).replace('<attempt>', '1'))
-pathlib.Path(sys.argv[2]).write_text(prelude + block)
-PY
+  printf 'codex \ngemini %s\n' "${3:-gemini-4-neon-high gemini-4-argon-high}" > "$TEST_TMP/rungs"
+  printf '#!/usr/bin/env bash\nf() { %s }\nf "$@"\n' "$1" > "$BIN/agy"; chmod +x "$BIN/agy"
+  printf 'bash "%s" --scratchpad "%s" --mode phase --pass 1 --chunk %s --attempt 1\n' \
+    "$BATS_TEST_DIRNAME/../gemini-loop.sh" "$TEST_TMP" "${2:-1}" > "$TEST_TMP/gemini.sh"
 }
 
 @test "the documented Gemini loop does not run without its chunk's prompt" {
@@ -485,12 +474,11 @@ PY
 @test "the documented Gemini loop runs a suffix-less id at high, and a suffixed one as named" {
   # Fails if a suffix-less id runs at agy's default effort, or a suffixed id gets a second effort.
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";'
-  sed -i.bak 's/^GEMINI_RUNGS=.*/GEMINI_RUNGS="gemini-4-neon"/' "$TEST_TMP/gemini.sh"
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon
   run bash "$TEST_TMP/gemini.sh"
   grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon" || false
   grep -qx -- 'high' "$TEST_TMP/args-gemini-4-neon" || false
-  sed -i.bak 's/^GEMINI_RUNGS=.*/GEMINI_RUNGS="gemini-4-neon-xhigh"/' "$TEST_TMP/gemini.sh"
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon-xhigh
   run bash "$TEST_TMP/gemini.sh"
   ! grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon-xhigh" || false
 }
@@ -568,30 +556,22 @@ printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
 @test "the documented Gemini loop gives a -max id no second effort" {
   # Fails if -max is not read as an effort suffix, so the loop adds --effort high to it (F-131).
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";'
-  sed -i.bak 's/^GEMINI_RUNGS=.*/GEMINI_RUNGS="gemini-4-neon-max"/' "$TEST_TMP/gemini.sh"
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon-max
   run bash "$TEST_TMP/gemini.sh"
   [ -e "$TEST_TMP/args-gemini-4-neon-max" ] || false
   ! grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon-max"
 }
 
-@test "the documented ladder wrappers pass a requested effort through" {
-  # Fails if codex_ladder or gemini_ladder drops --effort, so a requested max runs at high (F-150).
+@test "discovery passes a requested effort to the real ladders" {
+  # Fails if discovery.sh drops --effort on the way to codex-ladder.py or gemini-ladder.py, so a
+  # requested xhigh runs at high (F-150).
   mkdir -p "$TEST_TMP/home/.codex"
-  printf '{"models":[{"slug":"gpt-6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"max"}]}]}' \
+  printf '{"models":[{"slug":"gpt-6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]}]}' \
     > "$TEST_TMP/home/.codex/models_cache.json"
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/wrappers.sh" "$TEST_TMP" <<'PY'
-import pathlib, re, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block = fence(sys.argv[1], 'ladder-wrappers')
-pathlib.Path(sys.argv[2]).write_text(
-    'agy() { printf "%s\\n" gemini-4-neon-high gemini-4-neon-xhigh; }\n'
-    + block.replace('<scratchpad>', sys.argv[3])
-    + 'codex_ladder --effort max; agy_models | gemini_ladder --effort xhigh\n')
-PY
-  HOME="$TEST_TMP/home" CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)" run bash "$TEST_TMP/wrappers.sh"
+  printf '#!/bin/sh\nprintf "%%s\\n" gemini-4-neon-high gemini-4-neon-xhigh\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+  HOME="$TEST_TMP/home" run bash "$BATS_TEST_DIRNAME/../discovery.sh" --scratchpad "$TEST_TMP/sp" --effort xhigh
   [ "$status" -eq 0 ] || false
-  [ "$output" = "$(printf 'gpt-6-sol:max\ngemini-4-neon-xhigh')" ]
+  [ "$(cat "$TEST_TMP/sp/rungs")" = "$(printf 'codex gpt-6-sol:xhigh\ngemini gemini-4-neon-xhigh')" ]
 }
 
 @test "discovery tells an empty Gemini ladder from a failed listing" {
@@ -605,9 +585,8 @@ PY
   [[ "$output" == *"agy models failed"* ]]
 }
 
-# --- the documented fences under each shell (KI-74) -------------------------
-# The Bash tool runs the user's login shell, often zsh. Each check below runs
-# under bash and, in its own test, under zsh -f.
+# --- the loops walk each rung (KI-74) ---------------------------------------
+# The scripts run under bash, which splits the rung line into one model per word.
 
 # gemini_rungs_in <shell...>: two rungs, the first unavailable.
 gemini_rungs_in() {
@@ -620,12 +599,6 @@ gemini_rungs_in() {
 @test "bash: the documented Gemini loop tries each rung in turn" {
   # Fails if the loop does not walk the rungs one model at a time under bash.
   gemini_rungs_in bash
-}
-
-@test "zsh: the documented Gemini loop tries each rung in turn" {
-  # Fails if zsh reads the rung list as one word and the loop runs once.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  gemini_rungs_in zsh -f
 }
 
 # discovery_effort_in <shell...>: the user asks for max; both ladders get it,
@@ -646,24 +619,12 @@ discovery_effort_in() {
   discovery_effort_in bash
 }
 
-@test "zsh: discovery passes the requested effort to both ladders and names it" {
-  # Fails if zsh's 1-based arrays make the messages name "--effort" instead of the effort.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  discovery_effort_in zsh -f
-}
-
-# probe_args_in <shell...>: the documented probe block with a review root whose
-# path holds a space; the fake preflight.sh records its argument vector.
+# probe_args_in <shell...>: probe.sh with a review root whose path holds a space; the fake
+# preflight.sh records its argument vector.
 probe_args_in() {
-  mkdir -p "$TEST_TMP/plugin/skills/external-review" "$TEST_TMP/my root"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/probe-args"\n' "$TEST_TMP" \
-    > "$TEST_TMP/plugin/skills/external-review/preflight.sh"
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" <<'PY'
-import pathlib, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-pathlib.Path(sys.argv[2]).write_text('CODEX_RUNGS="m1:high"\nGEMINI_RUNGS="gemini-4-neon-high"\n' + fence(sys.argv[1], 'probe'))
-PY
-  ROOT="$TEST_TMP/my root" CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run "$@" "$TEST_TMP/probe.sh"
+  probe_setup m1:high gemini-4-neon-high
+  mkdir -p "$TEST_TMP/my root"
+  run "$@" "$TEST_TMP/er/probe.sh" --scratchpad "$TEST_TMP" --root "$TEST_TMP/my root"
   [ "$(cat "$TEST_TMP/probe-args")" = "$(printf -- '--codex-model\nm1:high\n--gemini-model\ngemini-4-neon-high\n--timeout\n120\n--root\n%s' "$TEST_TMP/my root")" ]
 }
 
@@ -672,25 +633,13 @@ PY
   probe_args_in bash
 }
 
-@test "zsh: the documented probe passes --root and its value as two arguments" {
-  # Fails if zsh keeps "--root <path>" as one word.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  probe_args_in zsh -f
-}
-
 @test "the documented probe refuses to probe Codex without a review root" {
-  # Fails if the probe runs Codex in the caller's folder when ROOT is unset (KI-64).
-  mkdir -p "$TEST_TMP/plugin/skills/external-review"
-  printf '#!/usr/bin/env bash\ntouch "%s/PROBED"\n' "$TEST_TMP" > "$TEST_TMP/plugin/skills/external-review/preflight.sh"
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" <<'PY'
-import pathlib, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-pathlib.Path(sys.argv[2]).write_text('unset ROOT\nCODEX_RUNGS="m1:high"\nGEMINI_RUNGS=""\n' + fence(sys.argv[1], 'probe'))
-PY
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/probe.sh"
+  # Fails if the probe runs Codex in the caller's folder when no root is given (KI-64).
+  probe_setup m1:high ""
+  run bash "$TEST_TMP/er/probe.sh" --scratchpad "$TEST_TMP"
   [ "$status" -ne 0 ] || false
   [ ! -e "$TEST_TMP/PROBED" ] || false
-  [[ "$output" == *"ROOT"* ]]
+  [[ "$output" == *"root"* ]]
 }
 
 # --- KI-43, KI-64, KI-66, KI-71 ---------------------------------------------
@@ -799,13 +748,11 @@ PY
 }
 
 @test "the documented Codex loop needs a review root" {
-  # Fails if the loop runs Codex with no ROOT, in whatever folder the shell is in (Gemini 13).
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/loop.sh" <<'PY'
-import pathlib, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-pathlib.Path(sys.argv[2]).write_text('unset ROOT\nCODEX_RUNGS="m1:high"\ncodex() { touch "$TEST_TMP/CODEX-RAN"; }\n' + fence(sys.argv[1], 'codex-loop'))
-PY
-  run bash "$TEST_TMP/loop.sh"
+  # Fails if the loop runs Codex with no root, in whatever folder the shell is in (Gemini 13).
+  printf 'codex m1:high\ngemini \n' > "$TEST_TMP/rungs"
+  printf 'prompt' > "$TEST_TMP/prompt.txt"
+  printf '#!/usr/bin/env bash\ntouch "%s/CODEX-RAN"\n' "$TEST_TMP" > "$BIN/codex"; chmod +x "$BIN/codex"
+  run bash "$BATS_TEST_DIRNAME/../codex-loop.sh" --scratchpad "$TEST_TMP" --mode phase --pass 1 --chunk 1 --attempt 1 --prompt-file "$TEST_TMP/prompt.txt"
   [ "$status" -ne 0 ] || false
   [ ! -e "$TEST_TMP/CODEX-RAN" ]
 }
@@ -827,39 +774,34 @@ PY
   [ -e "$TEST_TMP/AGY-RAN" ]
 }
 
-@test "zsh: the documented Gemini loop does not send a prompt it could not measure" {
+@test "the documented Gemini loop does not send a prompt it could not measure" {
   # Fails if a failed byte count reads as 0, which zsh's [ accepts, so an oversized prompt
   # reaches agy (pass 4, Codex 8).
-  command -v zsh >/dev/null || skip "zsh is not installed"
   printf 'small prompt\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   mkdir -p "$TEST_TMP/failbin"
   printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/failbin/wc" && chmod +x "$TEST_TMP/failbin/wc"
   gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
-  PATH="$TEST_TMP/failbin:$PATH" run zsh -f "$TEST_TMP/gemini.sh"
+  PATH="$TEST_TMP/failbin:$PATH" run bash "$TEST_TMP/gemini.sh"
   [ ! -e "$TEST_TMP/AGY-RAN" ] || false
   [[ "$output" == *"cannot measure the prompt"* ]]
 }
 
-@test "zsh: the documented Gemini loop does not trust a count from a failed counter" {
+@test "the documented Gemini loop does not trust a count from a failed counter" {
   # Fails if a counter that prints digits and then fails is believed, because a later stage of
   # the pipeline hides its status (pass 5, Codex 11, Gemini 8).
-  command -v zsh >/dev/null || skip "zsh is not installed"
   printf 'small prompt\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   mkdir -p "$TEST_TMP/failbin"
   printf '#!/bin/sh\necho 5\nexit 1\n' > "$TEST_TMP/failbin/wc" && chmod +x "$TEST_TMP/failbin/wc"
   gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
-  PATH="$TEST_TMP/failbin:$PATH" run zsh -f "$TEST_TMP/gemini.sh"
+  PATH="$TEST_TMP/failbin:$PATH" run bash "$TEST_TMP/gemini.sh"
   [ ! -e "$TEST_TMP/AGY-RAN" ] || false
   [[ "$output" == *"cannot measure the prompt"* ]]
 }
 
 @test "the documented Codex loop with an empty ladder needs no root" {
-  # Fails if a run with no Codex rung aborts on ROOT before the Gemini half (Codex 17).
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/loop.sh" <<'PY'
-import pathlib, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-pathlib.Path(sys.argv[2]).write_text('unset ROOT\nCODEX_RUNGS=""\n' + fence(sys.argv[1], 'codex-loop') + 'echo AFTER-LOOP\n')
-PY
-  run bash "$TEST_TMP/loop.sh"
+  # Fails if a run with no Codex rung stops on the root before the Gemini half (Codex 17).
+  printf 'codex \ngemini gemini-4-neon-high\n' > "$TEST_TMP/rungs"
+  run bash -c 'bash "$1" --scratchpad "$2" --mode phase --pass 1 --chunk 1 --attempt 1 --prompt-file "$2/none" && echo AFTER-LOOP' \
+    _ "$BATS_TEST_DIRNAME/../codex-loop.sh" "$TEST_TMP"
   [[ "$output" == *"AFTER-LOOP"* ]]
 }
