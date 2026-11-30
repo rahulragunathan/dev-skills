@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$DIR" ] || usage
+rm -f -- "$DIR/rungs"   # a discovery that stops early must not leave an earlier run's rungs
 for f in codex-ladder.py gemini-ladder.py; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside discovery.sh in $here"; exit 1; }
 done

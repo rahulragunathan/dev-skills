@@ -1480,3 +1480,30 @@ SH
   [ "$status" -eq 0 ] || false
   [[ "$output" == *"EXIT 1"* ]]
 }
+
+@test "branch cleanup: an unconfirmed merge or the default branch keeps the remote branch" {
+  # Fails if branch-cleanup.sh deletes a branch whose PR is not merged at the approved head, or
+  # deletes the default branch.
+  git push -q origin main
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/bin/sh\necho "${FAKE_MERGED_HEAD:-}"\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
+        --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
+  FAKE_MERGED_HEAD="" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch main
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"APPROVED MERGE NOT CONFIRMED"* ]] || false
+  FAKE_MERGED_HEAD="$TASK_SHA" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch main
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"REFUSE DEFAULT BRANCH DELETION"* ]] || false
+  [ -n "$(git ls-remote --heads origin refs/heads/main)" ]
+}
+
+@test "red check: --python names the interpreter when the project keeps no .venv" {
+  # Fails if red-check.sh can only run $PWD/.venv/bin/python.
+  mkdir -p tests "$TEST_TMP/env"
+  printf 'def test_x():\n    assert False\n' > tests/test_x.py
+  printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/env/python"; chmod +x "$TEST_TMP/env/python"
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
+    --test tests/test_x.py --python "$TEST_TMP/env/python"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}

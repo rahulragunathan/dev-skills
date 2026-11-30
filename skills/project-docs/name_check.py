@@ -54,6 +54,8 @@ SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh)")
 # The plugin's own root, as the skills spell it in commands.
 PLUGIN_ROOT = re.compile(r"^\$\{?CLAUDE_PLUGIN_ROOT\}?/")
 # `${SKILL_DIR}`, optionally with a `:?message` guard: the folder holding the doc that names it.
+# Interpreter options whose value is the next word, so it is not the script.
+OPTION_WITH_VALUE = {"-W", "-X", "-r", "--require"}
 SKILL_DIR = re.compile(r"^\$\{SKILL_DIR(?::\?[^}]*)?\}/")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 HTML_ID = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
@@ -336,10 +338,12 @@ def check_command(repo, words, doc_dir, found) -> str | None:
     script = locate(repo, path_token(first), doc_dir)
     args = words[1:]
     if not script and first in INTERPRETERS:
-        # Skip the interpreter's own options, such as `python3 -I`, to reach the script.
+        # Skip the interpreter's own options, such as `python3 -I`, to reach the script; an
+        # option that takes a value (`-W error`, `-X dev`) skips its value too.
         at = 1
         while at < len(words) - 1 and words[at].startswith("-"):
-            at += 1
+            at += 2 if words[at] in OPTION_WITH_VALUE else 1
+        at = min(at, len(words) - 1)
         operand = locate(repo, path_token(words[at]), doc_dir)
         if operand:
             first, script, args = words[at], operand, words[at + 1:]

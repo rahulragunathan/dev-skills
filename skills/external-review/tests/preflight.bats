@@ -805,3 +805,14 @@ probe_args_in() {
     _ "$BATS_TEST_DIRNAME/../codex-loop.sh" "$TEST_TMP"
   [[ "$output" == *"AFTER-LOOP"* ]]
 }
+
+@test "discovery that stops early leaves no rung file from an earlier run" {
+  # Fails if a discovery that refuses (here: a ladder script missing) leaves the previous run's
+  # rungs in place, for the loops to read as current.
+  er="$TEST_TMP/er-stale"; mkdir -p "$er" "$TEST_TMP/sp-stale"
+  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$er/"
+  printf 'codex old:max\ngemini old-max\n' > "$TEST_TMP/sp-stale/rungs"
+  run bash "$er/discovery.sh" --scratchpad "$TEST_TMP/sp-stale"
+  [ "$status" -eq 1 ] || false
+  [ ! -e "$TEST_TMP/sp-stale/rungs" ]
+}

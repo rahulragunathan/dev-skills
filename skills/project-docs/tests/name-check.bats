@@ -502,6 +502,16 @@ print([n for n in ("home/id_ecdsa", "home/id_ecdsa.pub", ".pypirc") if not m.cre
   [[ "$output" == *"missing command skills/gone.py"* ]]
 }
 
+@test "an interpreter option that takes a value is not read as the script" {
+  # Fails if `python3 -W error skills/gone.py` treats `error` as the script, so the missing
+  # script after an option's value goes unreported.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `python3 -W error skills/gone.py`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"missing command skills/gone.py"* ]]
+}
+
 # --- KI-68: an unreadable folder -----------------------------------------------
 
 @test "a doc under a folder without search permission is reported, and the rest still checked" {

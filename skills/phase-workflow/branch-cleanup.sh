@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# branch-cleanup.sh — Delete the merged remote phase branch, only while it still points at the
+# approved head.
+#
+#   bash branch-cleanup.sh --pr VALUE --repo VALUE --approved-sha VALUE --phase-branch VALUE --default-branch VALUE --origin-url VALUE --origin-push-url VALUE
+#
+# phase-workflow's SKILL.md says where each value comes from: the phase record, the hand-off, or
+# an earlier step's output. Nothing is read from the caller's environment.
+#
+# Exit 0 when deleted or already gone; 1 when the merge is not confirmed or the branch moved. 64 on usage.
+
+set -euo pipefail
+
+here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+usage() { echo "usage: branch-cleanup.sh --pr VALUE --repo VALUE --approved-sha VALUE --phase-branch VALUE --default-branch VALUE --origin-url VALUE --origin-push-url VALUE" >&2; exit 64; }
+PR="" REPO="" APPROVED_SHA="" PHASE_BRANCH="" DEFAULT_BRANCH="" ORIGIN_URL="" ORIGIN_PUSH_URL=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 || usage ;;
+    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 || usage ;;
+    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
+    --origin-url) ORIGIN_URL="${2:-}"; shift 2 || usage ;;
+    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) usage ;;
+  esac
+done
+[ -n "$PR" ] && [ -n "$REPO" ] && [ -n "$APPROVED_SHA" ] && [ -n "$PHASE_BRANCH" ] && [ -n "$DEFAULT_BRANCH" ] && [ -n "$ORIGIN_URL" ] && [ -n "$ORIGIN_PUSH_URL" ] || usage
+
+MERGED_HEAD="$(gh pr view "$PR" -R "$REPO" --json state,headRefOid --jq 'if .state == "MERGED" then .headRefOid else empty end')"
+[ "$MERGED_HEAD" = "$APPROVED_SHA" ] || { echo "APPROVED MERGE NOT CONFIRMED — retain branch"; exit 1; }
+[ "$PHASE_BRANCH" != "$DEFAULT_BRANCH" ] || { echo "REFUSE DEFAULT BRANCH DELETION"; exit 1; }
+REMOTE_HEAD="$(git ls-remote --heads origin "refs/heads/$PHASE_BRANCH" | cut -f1)"
+if [ -n "$REMOTE_HEAD" ]; then
+  [ "$REMOTE_HEAD" = "$APPROVED_SHA" ] || { echo "BRANCH ADVANCED — retain it"; exit 1; }
+  bash "$here/publish-release.sh" \
+    --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
+  git push --force-with-lease="refs/heads/$PHASE_BRANCH:$APPROVED_SHA" origin ":refs/heads/$PHASE_BRANCH"
+fi

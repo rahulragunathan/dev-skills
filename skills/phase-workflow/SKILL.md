@@ -34,7 +34,7 @@ Nothing else exempts the step: not a clean `/code-review`, not a green suite, no
 
 **Commit per task; never hold a phase's work in the working tree.** A task lands as one commit once its tests are green, and after `/simplify` where the task added or reshaped code. **The commit message carries one line per test it adds or materially changes: `Red: <test> — <observed failure>`**, the failure you watched before the fix. A test with no observed red gets a mutation check at §3 step 3 instead. §3 step 3 checks those lines. Save the task before the retrospective mutates code or creates audit worktrees.
 
-**The phase's full diff:** `git diff "origin/$DEFAULT_BRANCH"...HEAD`. **Three dots, not two** — two compares against a moving tip and misreports the phase once the default branch advances. Per-review-pass scope is `git diff <last-reviewed-sha>..HEAD`.
+**The phase's full diff:** `git diff "origin/<DEFAULT_BRANCH>"...HEAD`. **Three dots, not two** — two compares against a moving tip and misreports the phase once the default branch advances. Per-review-pass scope is `git diff <last-reviewed-sha>..HEAD`.
 
 **What "sign-off" means.** Sign-off is the user approving the *completed* phase's work: "looks good", "approved", "go ahead and merge". Approval to *start* a phase is not sign-off on it. When one message appears to do both — "merge this and start the next phase" — it authorizes the merge cycle for phase N and the *implementation* of N+1, never the merge of N+1. Nothing else is sign-off: not a passing test run, not a positive external review, not your own confidence.
 
@@ -54,7 +54,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
 1. **Preflight before any phase-start mutation.** The blocks in this skill run under bash or zsh, so they avoid the constructs the two read differently. Replace angle-bracket placeholders before running them. Run from the repo root. Stop on any failed command. Resolve each ref to a commit once and act on that commit. Use compare-and-swap for each ref write or deletion.
 
-   **Initial discovery.** Run this block once at phase start. Later sections load the recorded values from `docs/PHASE_RECORD.md`; they do not re-run discovery. `gh` must be installed and able to read the repository and its merge settings. Resolve the repository from `origin`, not an upstream setting.
+   **Initial discovery.** Run this block once at phase start, as one command: it prints the values step 3 records. Later steps take those values from `docs/PHASE_RECORD.md` as literal arguments; they do not re-run discovery, and no step reads a variable an earlier command set. `gh` must be installed and able to read the repository and its merge settings. Resolve the repository from `origin`, not an upstream setting.
 
    ```bash
    set -euo pipefail
@@ -71,42 +71,30 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    case "$MERGE_METHOD" in squash|rebase|merge) ;; *) echo "NO ALLOWED MERGE METHOD — stop"; exit 1 ;; esac
    git fetch origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
    git rev-parse --verify "refs/remotes/origin/$DEFAULT_BRANCH^{commit}"
+   printf 'ORIGIN_URL=%s\nORIGIN_PUSH_URL=%s\nREPO=%s\nDEFAULT_BRANCH=%s\nMERGE_METHOD=%s\n' \
+     "$ORIGIN_URL" "$ORIGIN_PUSH_URL" "$REPO" "$DEFAULT_BRANCH" "$MERGE_METHOD"
    ```
 
    **One-time branch creation.** Create the branch, then write and commit the phase record on it (step 3), then publish it. The record is written after the clean-tree check, so it never trips it. Never re-create the branch on resume. If publication fails, inspect the existing local branch and retry only its push.
 
    ```bash
    set -euo pipefail
-   PHASE_BRANCH="feature/<slug>"
-   TREE_STATE="$(git status --porcelain=v1 --untracked-files=all)"
-   [ -z "$TREE_STATE" ] || { echo "TREE DIRTY — save the work before starting"; exit 1; }
-   git switch -c "$PHASE_BRANCH" --no-track "refs/remotes/origin/$DEFAULT_BRANCH"
+   [ -z "$(git status --porcelain=v1 --untracked-files=all)" ] || { echo "TREE DIRTY — save the work before starting"; exit 1; }
+   git switch -c "feature/<slug>" --no-track "refs/remotes/origin/<DEFAULT_BRANCH>"
    ```
 
    Now write `docs/PHASE_RECORD.md` (step 3) and commit it on the branch. Then publish:
 
    ```bash
-   # fence: first-push
-   set -euo pipefail
-   [ "$(git symbolic-ref --quiet --short HEAD)" = "$PHASE_BRANCH" ] || { echo "WRONG BRANCH — stop"; exit 1; }
-   # The record is committed, its first table names this branch, and the branch changed it since
-   # it forked: a reused branch name must not inherit an old phase's record.
-   HEAD_SHA="$(git rev-parse --verify "refs/heads/$PHASE_BRANCH^{commit}")"
-   RECORDED="$(git show "${HEAD_SHA}:docs/PHASE_RECORD.md" \
-     | python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py" get PHASE_BRANCH)" || RECORDED=""
-   FORK="$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" "$HEAD_SHA")" || { echo "NO FORK POINT — stop"; exit 1; }
-   CHANGED=0; git diff --quiet "$FORK" "$HEAD_SHA" -- docs/PHASE_RECORD.md || CHANGED=$?   # 1 differs; more is an error
-   git diff --quiet "$HEAD_SHA" -- docs/PHASE_RECORD.md && [ "$RECORDED" = "$PHASE_BRANCH" ] && [ "$CHANGED" -eq 1 ] \
-     || { echo "PHASE RECORD NOT COMMITTED ON $PHASE_BRANCH — stop"; exit 1; }
-   git push --force-with-lease="refs/heads/${PHASE_BRANCH}:" origin "${HEAD_SHA}:refs/heads/$PHASE_BRANCH"
-   git branch --set-upstream-to="origin/$PHASE_BRANCH" "$PHASE_BRANCH"
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/first-push.sh" \
+     --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>"
    ```
 
    **This is the only place a phase branch is created.**
 2. **Open the draft PR immediately after the first task is committed.** Keep the phase diff available for review as later tasks land.
 
    ```bash
-   gh pr create --draft --base "$DEFAULT_BRANCH" --head "feature/<slug>" \
+   gh pr create --draft --base "<DEFAULT_BRANCH>" --head "feature/<slug>" \
      --title "<phase name>" --body-file <file>
    ```
 
@@ -147,6 +135,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 | "I'll run the review after they sign off" | Sign-off is a decision made *on* the findings. After is too late. |
 | "This repo has no dependencies worth scanning" | The scan says so itself. Run it. |
 | "The tests pass, so they test the right thing" | Passing is what a test does when the bug is absent *and* when the test is vacuous. Step 3 is what tells them apart: a recorded red, or a mutation. |
+| "That pass ended with a summary, so I'll report and stop here" | A pass's summary goes in its artifact; the next step starts in the same turn. Only the gate (step 7), a decision that is the user's, or a blocker ends a turn mid-retrospective. A progress update to the user is not one of these. |
 
 1. **Confidence check:** explicitly answer "what am I least confident about right now?" (untested edge cases, quota/API assumptions, auth corners) and use it to direct extra tests/verification.
 2. **Consolidation, simplification and security analysis** of the codebase as it now stands. Run **the dependency scan, then `design-review` in `phase` mode, then `/simplify` on the whole branch diff, then `/code-review high`, then `/security-review`** — in that order. External review (step 5) comes after, and only then is the PR marked ready.
@@ -190,7 +179,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    **Every test this phase added or materially changed, including any written during step 5, needs its red evidence: a `Red:` line** in a phase commit message, or the mutation result described below — `Red: <test> — <observed failure>`, written when the test went red:
 
    ```bash
-   git log --format=%B "origin/$DEFAULT_BRANCH"..HEAD | grep '^Red: '
+   git log --format=%B "origin/<DEFAULT_BRANCH>"..HEAD | grep '^Red: '
    ```
 
    List the tests the phase diff adds or changes (an edited assertion, fixture or name) and match each to a `Red:` line or a mutation result. The red each records must meet the same three rules that make any red count:
@@ -261,7 +250,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
    **Exit 1 is necessary, not sufficient.** Inspect the output for the named assertion; fixture failures also return 1. A new module absent from the base yields an import failure, not a valid red. Audit that module at the saved task commit with a targeted mutation, or use a recorded TDD assertion red with an importable stub. If neither is available, the audit remains incomplete.
 
-   **`$PY` is absolute.** Verify imports resolve to the worktree. If an editable install redirects them to the phase checkout, or the audit needs older dependency versions, build a throwaway environment inside the worktree and use its interpreter.
+   **The interpreter is absolute:** `--python`, by default the project's `.venv/bin/python`. Verify imports resolve to the worktree. If an editable install redirects them to the phase checkout, or the audit needs older dependency versions, build a throwaway environment inside the worktree and pass its interpreter as `--python`.
 
    Copy the **test** across, never the fix. For a test that *documents* an open issue rather than closing one, verify it is genuinely `xfail`/`skip` with the issue ID attached and not quietly passing.
 
@@ -363,16 +352,8 @@ what remains expired.
      this commit is the head the user approves.
 
      ```bash
-     # fence: record-reset
-     set -euo pipefail
-     : "${PHASE_BRANCH:?load PHASE_BRANCH from the record first}"
-     [ -z "$(git status --porcelain)" ] || { echo "TREE DIRTY — commit the work first"; exit 1; }
-     python3 -I "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py" reset \
-       < docs/PHASE_RECORD.md > docs/PHASE_RECORD.md.new
-     mv docs/PHASE_RECORD.md.new docs/PHASE_RECORD.md
-     git add docs/PHASE_RECORD.md
-     git commit -qm "Reset the phase record for the merge"
-     git push -q origin "HEAD:refs/heads/$PHASE_BRANCH"
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/record-reset.sh" \
+       --phase-branch "<PHASE_BRANCH>"
      ```
 
    - **Do not merge.** The merge is the post-sign-off action; it happens in §4 and nowhere else. Committing and pushing are not — those happened per task, throughout the phase.
@@ -387,7 +368,7 @@ what remains expired.
        --default-branch "<DEFAULT_BRANCH>" --pr "<PR>"
      ```
 
-     Record these SHAs, the repository, PR number and link, base branch, phase branch, merge method and release tag in the hand-off. Give the phase diff command: `git diff "origin/$DEFAULT_BRANCH"..."$GATE_SHA"`. The user signs off on `GATE_SHA`. Set `APPROVED_SHA` to that recorded value only after approval; never refresh it from a later HEAD.
+     Record these SHAs, the repository, PR number and link, base branch, phase branch, merge method and release tag in the hand-off. Give the phase diff command: `git diff "origin/<DEFAULT_BRANCH>"..."<GATE_SHA>"`. The user signs off on `GATE_SHA`. Set `APPROVED_SHA` to that recorded value only after approval; never refresh it from a later HEAD.
 
      Then put the review record in the PR description. The step checks the PR head before and after the edit, so a head that differs from the gate's afterwards is reported, not prevented:
 
@@ -491,12 +472,12 @@ the remote-check logic.
 
 ```bash
 bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-  --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL" || exit 1
+  --check-origin "<ORIGIN_URL>" "<ORIGIN_PUSH_URL>" || exit 1
 ```
 
 1. **Confirm release preparation.** The approved commit already contains the release heading and compare link from §3 step 4. Do not repeat those edits. If anything is missing, return to §3 and obtain approval for the new SHA.
 2. **Confirm publication.** The gate recorded matching local, origin and PR SHAs. Do not add a release commit after sign-off. On resume, inspect the PR state first: `MERGED` proceeds to step 5, an open PR proceeds to step 3, and a closed unmerged PR stops. Require its `headRefOid` to equal `APPROVED_SHA` in every case.
-3. **Wait for checks** on an open PR: `gh pr checks "$PR" -R "$REPO" --watch`. A failing check, an unknown check state or a blocking required review ends this attempt. Report it and stop. If no checks exist, verify that against the repo's requirements before proceeding. Do not bypass branch rules or push fixes through an approved gate.
+3. **Wait for checks** on an open PR: `gh pr checks "<PR>" -R "<REPO>" --watch`. A failing check, an unknown check state or a blocking required review ends this attempt. Report it and stop. If no checks exist, verify that against the repo's requirements before proceeding. Do not bypass branch rules or push fixes through an approved gate.
 4. **Merge the approved head with the method recorded in `docs/PHASE_RECORD.md`** at the approved head's parent. Do not request branch deletion during merge. Queue-based repositories choose their queue's merge strategy. Leave queued work pending until GitHub confirms completion; do not tag an open PR or treat it as merged.
 
    ```bash
@@ -517,18 +498,10 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
 6. **Clean up only after merge and tag confirmation.** Delete the remote phase branch only if it still points to the approved SHA. If auto-deletion already removed it, continue. A changed branch is retained for inspection.
 
    ```bash
-   # fence: branch-cleanup
-   set -euo pipefail
-   MERGED_HEAD="$(gh pr view "$PR" -R "$REPO" --json state,headRefOid --jq 'if .state == "MERGED" then .headRefOid else empty end')"
-   [ "$MERGED_HEAD" = "$APPROVED_SHA" ] || { echo "APPROVED MERGE NOT CONFIRMED — retain branch"; exit 1; }
-   [ "$PHASE_BRANCH" != "$DEFAULT_BRANCH" ] || { echo "REFUSE DEFAULT BRANCH DELETION"; exit 1; }
-   REMOTE_HEAD="$(git ls-remote --heads origin "refs/heads/$PHASE_BRANCH" | cut -f1)"
-   if [ -n "$REMOTE_HEAD" ]; then
-     [ "$REMOTE_HEAD" = "$APPROVED_SHA" ] || { echo "BRANCH ADVANCED — retain it"; exit 1; }
-     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-       --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
-     git push --force-with-lease="refs/heads/$PHASE_BRANCH:$APPROVED_SHA" origin ":refs/heads/$PHASE_BRANCH"
-   fi
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/branch-cleanup.sh" \
+     --pr "<PR>" --repo "<REPO>" --approved-sha "<APPROVED_SHA>" \
+     --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>" --origin-url "<ORIGIN_URL>" \
+     --origin-push-url "<ORIGIN_PUSH_URL>"
    ```
 
    Then return to the default branch, fast-forwarded to the merge, so the phase branch is no
@@ -536,11 +509,8 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
    branch is never deleted.
 
    ```bash
-   # fence: return-to-default
-   set -euo pipefail
-   git fetch origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
-   git switch "$DEFAULT_BRANCH"
-   git merge --ff-only "refs/remotes/origin/$DEFAULT_BRANCH"
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/return-to-default.sh" \
+     --default-branch "<DEFAULT_BRANCH>"
    ```
 
    Then prune the local branches whose upstream is gone. **Run these commands rather than a shell alias** — the workflow must not depend on the user's `~/.zshrc`, which a fresh machine, a subagent or a non-interactive shell may not have loaded.

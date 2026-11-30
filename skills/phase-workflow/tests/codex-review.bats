@@ -93,3 +93,12 @@ review() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ ! -e "$REPO/.git/worktrees" ]
 }
+
+@test "codex review: the log sits beside an --out with no extension, under a dotted folder" {
+  # Fails if the log path strips a dot from a parent folder, landing the log elsewhere.
+  mkdir -p "$TEST_TMP/review.d"
+  FAKE_ANSWER="No findings." run bash "$SCRIPT" --base "$BASE" --head "$HEAD_SHA" --model gpt-x:high --out "$TEST_TMP/review.d/out"
+  [ "$status" -eq 0 ] || false
+  [ -e "$TEST_TMP/review.d/out.log" ]
+  [ ! -e "$TEST_TMP/review.log" ]
+}

@@ -87,8 +87,7 @@ class FenceMarkerTest(unittest.TestCase):
     # The fences the suites run; a missing marker would leave its tests selecting nothing.
     REQUIRED = {
         "external-review": {"failure-probe"},
-        "phase-workflow": {"first-push", "branch-cleanup", "return-to-default", "mid-scan", "dependency-scan",
-                           "record-reset"},
+        "phase-workflow": {"mid-scan", "dependency-scan"},
         "project-docs": {"roadmap-close"},
     }
 

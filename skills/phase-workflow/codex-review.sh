@@ -8,7 +8,7 @@
 # `codex review --base` there in Codex's read-only sandbox. A clone, not a worktree: a worktree
 # writes into .git, which the sandbox a Codex session runs its commands in keeps read-only. The
 # clone is removed afterwards.
-# The answer goes to FILE and Codex's log to FILE's name with .log in place of its extension.
+# The answer goes to FILE and Codex's log beside it: FILE's .txt becomes .log, or .log is added.
 #
 # Exit 0 when Codex exited 0 with a non-empty answer; 1 when the pass failed (FILE is then not
 # written) or a commit does not resolve; 64 on usage.
@@ -35,7 +35,8 @@ TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"
 for c in "$BASE" "$HEAD_SHA"; do
   git rev-parse --verify --quiet "$c^{commit}" >/dev/null || { echo "NOT A COMMIT: $c — stop"; exit 1; }
 done
-LOG="${OUT%.*}.log"; PART="$OUT.part"
+case "${OUT##*/}" in *.txt) LOG="${OUT%.txt}.log" ;; *) LOG="$OUT.log" ;; esac
+PART="$OUT.part"
 rm -f -- "$OUT" "$PART" "$LOG"   # never inherit a previous attempt's answer
 
 WT="$(mktemp -d "${TMPDIR:-/tmp}/codex-review.XXXXXX")" || exit 1

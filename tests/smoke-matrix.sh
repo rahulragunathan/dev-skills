@@ -108,5 +108,6 @@ elif [ "$REVIEW" = 1 ]; then
   if [ -s "$OUT/review.txt" ]; then echo "ok   review findings saved"
   else echo "FAIL no review findings at smoke/review.txt"; fails=$((fails + 1)); fi
 fi
-echo "session transcript: $WORK/session.txt"
-[ "$fails" -eq 0 ]
+if [ "$fails" -eq 0 ]; then rm -rf -- "$WORK"; exit 0; fi
+echo "kept for inspection: $WORK (session transcript: $WORK/session.txt)"
+exit 1
