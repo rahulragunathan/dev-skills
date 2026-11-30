@@ -168,7 +168,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
        --model "<slug:effort>" --out "<scratchpad>/codex-review.txt"
      ```
 
-     It checks the head out into a detached worktree of its own, so Codex reads only committed files at that commit, and runs `codex review --base` there in the read-only sandbox. Exit 0 is a completed pass with its answer in `--out`; 1 is a failed pass, with the reason line and a `.log` beside `--out`.
+     It checks the head out into a shared clone in a temporary folder, so Codex reads only committed files at that commit, and runs `codex review --base` there in the read-only sandbox. Exit 0 is a completed pass with its answer in `--out`; 1 is a failed pass, with the reason line and a `.log` beside `--out`.
    - **The dependency scan first**, because it is cheap and deterministic, and an upgrade it forces is then seen by every later pass:
 
      ```bash

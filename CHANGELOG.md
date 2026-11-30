@@ -21,7 +21,7 @@ here — the plugin manifest's version is the only record of them.
   space, and checks the exit codes it wrote. AGENTS.md has it run in all three tools before a PR
   is marked ready.
 - **`codex-review.sh`**: in Codex, phase-workflow §3 step 2's correctness pass runs
-  `codex review --base` in a detached worktree at the candidate head, read-only.
+  `codex review --base` in a shared clone of the candidate head, read-only.
 
 ### Changed
 

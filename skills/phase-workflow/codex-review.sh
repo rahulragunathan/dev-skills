@@ -3,9 +3,11 @@
 #
 #   bash codex-review.sh --base SHA --head SHA --model SLUG:EFFORT --out FILE
 #
-# Run from the repository. It checks out HEAD into a detached worktree of its own, so the review
-# reads only committed, tracked files at that commit and never the working tree, and runs
-# `codex review --base` there in Codex's read-only sandbox. The worktree is removed afterwards.
+# Run from the repository. It checks out HEAD into a shared clone in a temporary folder, so the
+# review reads only committed, tracked files at that commit and never the working tree, and runs
+# `codex review --base` there in Codex's read-only sandbox. A clone, not a worktree: a worktree
+# writes into .git, which Codex's workspace-write sandbox keeps read-only. The clone is removed
+# afterwards.
 # The answer goes to FILE and Codex's log to FILE's name with .log in place of its extension.
 #
 # Exit 0 when Codex exited 0 with a non-empty answer; 1 when the pass failed (FILE is then not
@@ -35,13 +37,14 @@ done
 LOG="${OUT%.*}.log"; PART="$OUT.part"
 rm -f -- "$OUT" "$PART" "$LOG"   # never inherit a previous attempt's answer
 
+TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"; exit 1; }
 WT="$(mktemp -d "${TMPDIR:-/tmp}/codex-review.XXXXXX")" || exit 1
-cleanup() {
-  git worktree remove --force "$WT/tree" 2>/dev/null
-  rmdir "$WT" 2>/dev/null || echo "REVIEW TREE RETAINED: $WT"
-}
+cleanup() { rm -rf -- "$WT" || echo "REVIEW TREE RETAINED: $WT"; }
 trap cleanup EXIT
-git worktree add --quiet --detach "$WT/tree" "$HEAD_SHA" || { echo "CANNOT CHECK OUT $HEAD_SHA — stop"; exit 1; }
+# --shared reads the repository's objects in place, so any commit in it can be checked out.
+git clone --quiet --shared --no-checkout -- "$TOP" "$WT/tree" \
+  && git -C "$WT/tree" checkout --quiet --detach "$HEAD_SHA" \
+  || { echo "CANNOT CHECK OUT $HEAD_SHA — stop"; exit 1; }
 
 rc=0
 ( cd "$WT/tree" && codex review --base "$BASE" -c sandbox_mode='"read-only"' \

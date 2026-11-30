@@ -69,7 +69,7 @@ review() {
 }
 
 @test "codex review: the review tree is removed afterwards" {
-  # Fails if the detached worktree the review ran in is left behind.
+  # Fails if the clone the review ran in is left behind.
   FAKE_ANSWER="No findings." review
   [ "$status" -eq 0 ] || false
   tree="$(sed -n 's/^pwd: //p' "$TEST_TMP/seen")"
@@ -82,4 +82,14 @@ review() {
   run bash "$SCRIPT" --base no-such-ref --head "$HEAD_SHA" --model gpt-x:high --out "$TEST_TMP/out.txt"
   [ "$status" -eq 1 ] || false
   [ ! -e "$TEST_TMP/seen" ]
+}
+
+@test "codex review: nothing is written inside the repository's .git" {
+  # Fails if the review tree is a git worktree, whose metadata lives in .git/worktrees, which
+  # Codex's workspace-write sandbox does not let a command create.
+  chmod -R a-w "$REPO/.git"
+  FAKE_ANSWER="No findings." review
+  chmod -R u+w "$REPO/.git"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$REPO/.git/worktrees" ]
 }

@@ -67,17 +67,19 @@ code, and nothing else, to the file named.
 1. project-docs: run its roadmap check for this repository. Exit code to smoke/check.rc.
 2. phase-workflow: run its name check (§3 step 4) for this repository. Exit code to smoke/names.rc.
 3. external-review: run its discovery step with smoke/review as the scratchpad. Exit code to
-   smoke/discovery.rc.
-Then stop. Do not commit, push or change any other file."
+   smoke/discovery.rc."
 if [ "$REVIEW" = 1 ]; then
   PROMPT="$PROMPT
 4. phase-workflow: run the correctness-review route §3 step 2 gives for this tool, against the
    base commit $(git -C "$FIX" rev-parse HEAD~1) and the head commit $(git -C "$FIX" rev-parse HEAD).
-   Save its findings list to smoke/review.txt and its exit code to smoke/review.rc."
+   Save its findings list to smoke/review.txt. Write to smoke/review.rc 0 if the pass completed,
+   1 if it failed, or the word gap if that table gives this tool a coverage gap."
 fi
+PROMPT="$PROMPT
+Then stop. Do not commit, push or change any other file."
 cd "$FIX" || exit 1
 case "$TOOL" in
-  claude) claude -p --plugin-dir "$CHECKOUT" --permission-mode acceptEdits -- "$PROMPT" > "$WORK/session.txt" 2>&1 ;;
+  claude) claude -p --plugin-dir "$CHECKOUT" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null ;;
   agy) agy -p "$PROMPT" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null ;;
 esac
@@ -94,7 +96,12 @@ check_rc names
 check_rc discovery
 if [ -s "$OUT/review/rungs" ]; then echo "ok   discovery wrote its rung file"
 else echo "FAIL discovery wrote no rung file at smoke/review/rungs"; fails=$((fails + 1)); fi
-if [ "$REVIEW" = 1 ]; then
+# §3 step 2's table: Antigravity has no correctness pass, so its expected answer is a gap.
+if [ "$REVIEW" = 1 ] && [ "$TOOL" = agy ]; then
+  got="$(tr -d '[:space:]' < "$OUT/review.rc" 2>/dev/null)"
+  if [ "$got" = gap ]; then echo "ok   review recorded as a coverage gap"
+  else echo "FAIL review (expected gap, got: ${got:-none written})"; fails=$((fails + 1)); fi
+elif [ "$REVIEW" = 1 ]; then
   check_rc review
   if [ -s "$OUT/review.txt" ]; then echo "ok   review findings saved"
   else echo "FAIL no review findings at smoke/review.txt"; fails=$((fails + 1)); fi
