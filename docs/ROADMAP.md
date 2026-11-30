@@ -62,7 +62,6 @@ Highest priority first. Priority definitions and full detail in [ENHANCEMENTS.md
 | [ENH-45](ENHANCEMENTS.md#enh-45) | Check the release version against the default branch | Medium | ~2 hours |
 | [ENH-46](ENHANCEMENTS.md#enh-46) | Compare Astra, Sol, Neon and Carbon as external reviewers | Medium | ~1 day |
 | [ENH-47](ENHANCEMENTS.md#enh-47) | Let Claude be the external reviewer when Codex or Gemini runs the workflow | Medium | ~1 day |
-| [ENH-48](ENHANCEMENTS.md#enh-48) | Move long shell blocks out of the skills into scripts | Medium | ~2 days |
 
 ## Open Questions
 

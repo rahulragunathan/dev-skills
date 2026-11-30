@@ -232,28 +232,8 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
    **When the behaviour cannot be broken in place** — it lives in a dependency, or the fix was a deletion — use a worktree off the base, where the fix is absent by construction:
 
    ```bash
-   set -euo pipefail
-   PY="$PWD/.venv/bin/python"
-   WT="$(mktemp -d)"
-   cleanup_worktree() {
-     rc=$?
-     trap - EXIT INT TERM
-     if [ -d "$WT/audit" ]; then
-       git worktree remove --force "$WT/audit" || { echo "WORKTREE CLEANUP FAILED: $WT"; exit 1; }
-     fi
-     rmdir "$WT" || { echo "AUDIT DIRECTORY RETAINED: $WT"; exit 1; }
-     exit "$rc"
-   }
-   trap cleanup_worktree EXIT
-   trap 'exit 130' INT
-   trap 'exit 143' TERM
-   git worktree add --detach "$WT/audit" "<base>"
-   mkdir -p "$WT/audit/$(dirname "<path to the test>")"
-   cp -p "<test file>" "$WT/audit/<path to the test>"
-   rc=0
-   ( cd "$WT/audit" && "$PY" -m pytest "<the test>" -x ) || rc=$?
-   [ "$rc" -eq 1 ] || { echo "NOT AN ASSERTION RED — pytest exit $rc; inspect the output"; exit 1; }
-   echo "EXIT 1 — verify the named assertion in the output before certifying"
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/red-check.sh" \
+     --base "<base>" --test-file "<test file>" --test-path "<path to the test>" --test "<the test>"
    ```
 
    **Exit 1 is necessary, not sufficient.** Inspect the output for the named assertion; fixture failures also return 1. A new module absent from the base yields an import failure, not a valid red. Audit that module at the saved task commit with a targeted mutation, or use a recorded TDD assertion red with an importable stub. If neither is available, the audit remains incomplete.
@@ -330,34 +310,8 @@ what remains expired.
    - **Before marking the PR ready, check what landed after review**, and run the full suite on `HEAD`. Only bookkeeping may follow the last pass: new roadmap entries with their pointer rows, the phase record's `PR` and `Release` rows, and the document fixes to this release's `CHANGELOG.md` entry, the roadmap files and the phase record that external-review's [loop](../external-review/SKILL.md#the-loop) allows. Check the paths first, then read the patch of those files only:
 
      ```bash
-     # fence: after-review
-     set -euo pipefail
-     REVIEWED="<commit the last pass reviewed>"
-     REVIEWED_SHA="$(git rev-parse --verify "$REVIEWED^{commit}")"
-     INSPECTED="$(git rev-parse --verify HEAD)"   # the gate below must find this same head
-     echo "Inspected: $INSPECTED — set INSPECTED to this in the gate block"
-     SHALLOW="$(git rev-parse --is-shallow-repository)"
-     [ "$SHALLOW" = false ] || { echo "SHALLOW HISTORY — check the full repository"; exit 1; }
-     git merge-base --is-ancestor "$REVIEWED_SHA" "$INSPECTED" || { echo "REVIEWED COMMIT REWRITTEN — run a full pass"; exit 1; }
-     MERGES="$(git rev-list --merges "$REVIEWED_SHA..$INSPECTED")"
-     [ -z "$MERGES" ] || { echo "MERGE AFTER REVIEW — rebase the commits after $REVIEWED_SHA instead, or run a narrow pass that covers the merge"; exit 1; }
-     # Check each commit as well as the endpoints so a change and its revert count.
-     CHANGED="$(git --no-pager diff --no-ext-diff --no-renames --ignore-submodules=none --name-only "$REVIEWED_SHA" "$INSPECTED")" \
-       || { echo "CANNOT LIST THE CHANGES SINCE REVIEW — stop"; exit 1; }
-     PER_COMMIT="$(git --no-pager log --no-show-signature --no-renames --ignore-submodules=none --name-only --format= "$REVIEWED_SHA..$INSPECTED")" \
-       || { echo "CANNOT LIST EACH COMMIT'S FILES — stop"; exit 1; }
-     OTHER=""
-     while IFS= read -r f; do
-       case "$f" in
-         ''|CHANGELOG.md|docs/PHASE_RECORD.md|docs/ROADMAP.md|docs/KNOWN_ISSUES.md|docs/ENHANCEMENTS.md|docs/OPEN_QUESTIONS.md) ;;
-         *) OTHER="$OTHER  $f"$'\n' ;;
-       esac
-     done <<< "$CHANGED"$'\n'"$PER_COMMIT"
-     [ -z "$OTHER" ] || { printf 'CHANGED AFTER REVIEW — needs a narrow pass:\n%s\n' "$OTHER"; exit 1; }
-     # Keep the message with its patch so the reviewer can match each change to its finding.
-     git --no-pager log --no-show-signature -p --no-ext-diff --no-textconv --no-renames --ignore-submodules=none \
-       --format='=== %h%n%B' "$REVIEWED_SHA..$INSPECTED" -- \
-       CHANGELOG.md docs/PHASE_RECORD.md docs/ROADMAP.md docs/KNOWN_ISSUES.md docs/ENHANCEMENTS.md docs/OPEN_QUESTIONS.md
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/after-review.sh" \
+       --reviewed "<commit the last pass reviewed>"
      ```
 
      Rebase only this branch's post-review bookkeeping commits. If you need changes from another branch, run a narrow pass covering the merge.
@@ -369,21 +323,9 @@ what remains expired.
      CHANGELOG prepares; a companion repository's table below it does not count:
 
      ```bash
-     # fence: record-check
-     set -euo pipefail
-     PR="<this phase's PR number>"
-     REPO="<the REPO recorded at phase start>"
-     : "${INSPECTED:?run the post-review check first and set INSPECTED to the head it printed}"
-     VERSION="$(git show "${INSPECTED}:CHANGELOG.md" | grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' | tr -d '#[] ' || true)"
-     # The first table is this repository's phase; phase-record.py reads it and nothing below it.
-     RECORD="$(git show "${INSPECTED}:docs/PHASE_RECORD.md")"
-     READ="${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/phase-record.py"
-     GOT_REPO="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get REPO)" || GOT_REPO=""
-     GOT_PR="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get PR)" || GOT_PR=""
-     GOT_RELEASE="$(printf '%s\n' "$RECORD" | python3 -I "$READ" get Release)" || GOT_RELEASE=""
-     [ -n "$PR" ] && [ -n "$REPO" ] && [ -n "$VERSION" ] && [ "$GOT_REPO" = "$REPO" ] \
-       && [ "$GOT_PR" = "$PR" ] && [ "$GOT_RELEASE" = "v$VERSION" ] \
-       || { echo "PHASE RECORD DOES NOT NAME $REPO PR $PR AND v$VERSION — update it"; exit 1; }
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/record-check.sh" \
+       --inspected "<the head after-review.sh printed>" --pr "<this phase's PR number>" \
+       --repo "<the REPO recorded at phase start>"
      ```
 
      Change how the record is read in `phase-record.py` and verify it with `tests/phase-record.bats`.
@@ -413,42 +355,13 @@ what remains expired.
    - **Do not merge.** The merge is the post-sign-off action; it happens in §4 and nowhere else. Committing and pushing are not — those happened per task, throughout the phase.
    - **The gate has two checkable states.** First, **the work is committed, pushed, and on a PR marked ready for review** — every one of those is a fact git or `gh` will answer, none is self-attested:
 
-     Load the phase's recorded `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `REPO`, `DEFAULT_BRANCH`, `PHASE_BRANCH` and `MERGE_METHOD`. Set `INSPECTED` to the head the post-review check printed; never re-derive it from `HEAD`, which is what it guards. Preserve the §2 URL values in the hand-off; do not refresh them from the current remote. Set `PR` to this phase's PR number. This workflow uses a same-repository PR.
+     Pass the phase's recorded `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `REPO`, `DEFAULT_BRANCH` and `PHASE_BRANCH`, and as `--inspected` the head the post-review check printed; never re-derive it from `HEAD`, which is what it guards. Preserve the §2 URL values in the hand-off; do not refresh them from the current remote. `--pr` is this phase's PR number. This workflow uses a same-repository PR. Every value goes on the command line: no step reads one an earlier command left in the shell.
 
      ```bash
-     # fence: gate
-     set -euo pipefail
-     TREE_STATE="$(git status --porcelain=v1 --untracked-files=all)"
-     [ -z "$TREE_STATE" ] || { echo "UNCOMMITTED WORK — commit it before the gate"; exit 1; }
-     BRANCH="$(git symbolic-ref --quiet --short HEAD)"
-     [ "$BRANCH" = "$PHASE_BRANCH" ] || { echo "WRONG BRANCH — stop"; exit 1; }
-     LOCAL_SHA="$(git rev-parse --verify HEAD)"
-     [ "$LOCAL_SHA" = "$INSPECTED" ] || { echo "HEAD MOVED SINCE THE POST-REVIEW CHECK — run it again"; exit 1; }
-     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-       --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
-     [ "$(gh repo view "$ORIGIN_URL" --json nameWithOwner --jq .nameWithOwner)" = "$REPO" ] \
-       && [ "$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)" = "$DEFAULT_BRANCH" ] \
-       || { echo "REPOSITORY OR BASE CHANGED — stop"; exit 1; }
-     REMOTE_SHA="$(git ls-remote --exit-code --heads origin "refs/heads/$PHASE_BRANCH" | cut -f1)"
-     PR_SHA="$(gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid)"
-     [ "$LOCAL_SHA" = "$REMOTE_SHA" ] && [ "$LOCAL_SHA" = "$PR_SHA" ] \
-       || { echo "HEAD MISMATCH — local, origin and PR must agree"; exit 1; }
-     PR_IDENTITY="$(gh pr view "$PR" -R "$REPO" --json state,isCrossRepository,headRefName,baseRefName --jq '[.state, .isCrossRepository, .headRefName, .baseRefName] | @tsv')"
-     [ "$PR_IDENTITY" = "$(printf 'OPEN\tfalse\t%s\t%s' "$PHASE_BRANCH" "$DEFAULT_BRANCH")" ] \
-       || { echo "WRONG PR STATE, REPOSITORY OR BRANCH — stop"; exit 1; }
-     PHASE_COMMITS="$(git log --oneline "refs/remotes/origin/$DEFAULT_BRANCH".."$LOCAL_SHA")"
-     [ -n "$PHASE_COMMITS" ] || { echo "NO PHASE COMMITS — stop"; exit 1; }
-     DRAFT="$(gh pr view "$PR" -R "$REPO" --json isDraft --jq .isDraft)"
-     case "$DRAFT" in
-       true) gh pr ready "$PR" -R "$REPO" || { echo "PR READY FAILED — stop"; exit 1; } ;;
-       false) ;;
-       *) echo "UNKNOWN DRAFT STATE — stop"; exit 1 ;;
-     esac
-     READY_SHA="$(gh pr view "$PR" -R "$REPO" --json state,isDraft,headRefOid --jq 'if .state == "OPEN" and .isDraft == false then .headRefOid else empty end')"
-     [ "$READY_SHA" = "$LOCAL_SHA" ] || { echo "PR NOT READY AT GATE SHA — stop"; exit 1; }
-     GATE_SHA="$LOCAL_SHA"
-     printf 'Local: %s\nOrigin: %s\nPR: %s\nGate SHA: %s\n' "$LOCAL_SHA" "$REMOTE_SHA" "$PR_SHA" "$GATE_SHA"
-     printf '%s\n' "$PHASE_COMMITS"
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/gate.sh" \
+       --phase-branch "<PHASE_BRANCH>" --inspected "<the head after-review.sh printed>" \
+       --origin-url "<ORIGIN_URL>" --origin-push-url "<ORIGIN_PUSH_URL>" --repo "<REPO>" \
+       --default-branch "<DEFAULT_BRANCH>" --pr "<PR>"
      ```
 
      Record these SHAs, the repository, PR number and link, base branch, phase branch, merge method and release tag in the hand-off. Give the phase diff command: `git diff "origin/$DEFAULT_BRANCH"..."$GATE_SHA"`. The user signs off on `GATE_SHA`. Set `APPROVED_SHA` to that recorded value only after approval; never refresh it from a later HEAD.
@@ -456,24 +369,9 @@ what remains expired.
      Then put the review record in the PR description. The step checks the PR head before and after the edit, so a head that differs from the gate's afterwards is reported, not prevented:
 
      ```bash
-     # fence: publish-record
-     set -euo pipefail
-     : "${GATE_SHA:?set GATE_SHA to the SHA the gate printed}"
-     pr_head() { gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid; }
-     [ "$(git rev-parse HEAD)" = "$GATE_SHA" ] && [ "$(pr_head)" = "$GATE_SHA" ] \
-       || { echo "HEAD MOVED SINCE THE GATE — stop"; exit 1; }
-     # The body names the head it was reviewed at, so a later push shows the record is stale.
-     # It is read whole before gh starts, so a failed read publishes nothing, and goes on
-     # stdin: no copy on disk, and no trap to replace in the shell running this.
-     RECORD="$(cat "<review record file>")" && [ -n "$RECORD" ] || { echo "CANNOT READ THE REVIEW RECORD — nothing published"; exit 1; }
-     printf 'Review record for %s.\n\n%s\n' "$GATE_SHA" "$RECORD" | gh pr edit "$PR" -R "$REPO" --body-file -
-     # Detection, not prevention: a head that differs from the gate's afterwards is reported.
-     AFTER="$(pr_head)" || AFTER=""
-     case "$AFTER" in
-       "$GATE_SHA") ;;
-       *[!0-9a-f]*|'') echo "CANNOT READ THE PR HEAD AFTER PUBLISHING — check by hand whether the record is stale"; exit 1 ;;
-       *) echo "PR HEAD MOVED WHILE THE RECORD WAS PUBLISHED — the record is stale"; exit 1 ;;
-     esac
+     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-record.sh" \
+       --gate-sha "<the Gate SHA gate.sh printed>" --pr "<PR>" --repo "<REPO>" \
+       --record-file "<review record file>"
      ```
 
      Second, **the reviewer artifacts exist on disk**. Apply
@@ -579,74 +477,18 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
 4. **Merge the approved head with the method recorded in `docs/PHASE_RECORD.md`** at the approved head's parent. Do not request branch deletion during merge. Queue-based repositories choose their queue's merge strategy. Leave queued work pending until GitHub confirms completion; do not tag an open PR or treat it as merged.
 
    ```bash
-   set -euo pipefail
-   case "$MERGE_METHOD" in squash|rebase|merge) ;; *) echo "MERGE METHOD UNKNOWN — stop"; exit 1 ;; esac
-   CURRENT_SHA="$(gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid)"
-   [ "$CURRENT_SHA" = "$APPROVED_SHA" ] || { echo "SIGN-OFF INVALID — PR HEAD CHANGED"; exit 1; }
-   PR_IDENTITY="$(gh pr view "$PR" -R "$REPO" --json state,isCrossRepository,headRefName,baseRefName --jq '[.state, .isCrossRepository, .headRefName, .baseRefName] | @tsv')"
-   [ "$PR_IDENTITY" = "$(printf 'OPEN\tfalse\t%s\t%s' "$PHASE_BRANCH" "$DEFAULT_BRANCH")" ] \
-     || { echo "PR IDENTITY CHANGED — return to the gate"; exit 1; }
-   MERGE_RC=0
-   gh pr merge "$PR" -R "$REPO" "--$MERGE_METHOD" --match-head-commit "$APPROVED_SHA" || MERGE_RC=$?
-   OUTCOME="$(gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F number="$PR" \
-     -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state headRefOid mergeQueueEntry{position} autoMergeRequest{enabledAt}}}}' \
-     --jq '.data.repository.pullRequest | [.state, .headRefOid, (if .mergeQueueEntry != null then "queued" elif .autoMergeRequest != null then "auto" else "none" end)] | @tsv')"
-   IFS=$'\t' read -r STATE CURRENT_SHA PENDING <<< "$OUTCOME"
-   [ "$CURRENT_SHA" = "$APPROVED_SHA" ] || { echo "SIGN-OFF INVALID — PR HEAD CHANGED"; exit 1; }
-   case "$STATE" in
-     MERGED) echo "MERGED — continue to tag verification" ;;
-     OPEN)
-       case "$PENDING" in
-         queued) echo "QUEUED — wait for completion; resume at step 2, do not tag" ;;
-         auto) echo "PENDING — auto-merge awaits requirements; resume at step 2, do not tag" ;;
-         *) echo "MERGE NOT CONFIRMED — command exit $MERGE_RC; inspect checks, reviews and queue status" ;;
-       esac
-       exit 1 ;;
-     *) echo "NOT MERGED — state $STATE; stop"; exit 1 ;;
-   esac
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/merge.sh" \
+     --merge-method "<MERGE_METHOD>" --approved-sha "<APPROVED_SHA>" --pr "<PR>" --repo "<REPO>" \
+     --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>"
    ```
 
    If the queue-status query fails, stop and inspect the PR on GitHub before resuming. If it is removed from the queue or checks fail, report the failure and stop. Resume at step 2; do not submit repeated merge requests while it is pending.
 5. **Confirm the completed merge and publish its tag.** This stage can be retried after a fetch, tag or push failure. An existing local or remote tag is accepted only when it resolves to this PR's merge commit. Never replace a conflicting tag.
 
    ```bash
-   # fence: release-tag
-   set -euo pipefail
-   CURRENT_SHA="$(gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid)"
-   [ "$CURRENT_SHA" = "$APPROVED_SHA" ] || { echo "SIGN-OFF INVALID — PR HEAD CHANGED"; exit 1; }
-   SHA="$(gh pr view "$PR" -R "$REPO" --json state,mergeCommit \
-          --jq 'if .state=="MERGED" and .mergeCommit then .mergeCommit.oid else empty end')"
-   [ -n "$SHA" ] || { echo "NOT MERGED — stop; do not tag"; exit 1; }
-   git check-ref-format "refs/tags/$TAG"
-   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-     --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
-   git fetch origin
-   git cat-file -e "$SHA^{commit}"
-   TAG_REF="refs/tags/$TAG"
-   REMOTE_TAG="$(git ls-remote origin "$TAG_REF" "$TAG_REF^{}")"
-   if [ -n "$REMOTE_TAG" ]; then
-     PEELED="" DIRECT=""
-     while IFS=$'\t' read -r sha ref; do
-       case "$ref" in *'^{}') PEELED="$sha" ;; *) DIRECT="$sha" ;; esac
-     done <<< "$REMOTE_TAG"
-     REMOTE_TAG_SHA="${PEELED:-$DIRECT}"   # an annotated tag's commit is on its peeled line
-     [ "$REMOTE_TAG_SHA" = "$SHA" ] || { echo "REMOTE TAG CONFLICT — stop"; exit 1; }
-   fi
-   if git show-ref --verify --quiet "$TAG_REF"; then
-     LOCAL_TAG_SHA="$(git rev-parse --verify "$TAG_REF^{commit}")"
-     [ "$LOCAL_TAG_SHA" = "$SHA" ] || { echo "LOCAL TAG CONFLICT — stop"; exit 1; }
-   elif [ -n "$REMOTE_TAG" ]; then
-     git fetch origin "$TAG_REF:$TAG_REF"
-     [ "$(git rev-parse --verify "$TAG_REF^{commit}")" = "$SHA" ] || { echo "FETCHED TAG CONFLICT — stop"; exit 1; }
-   else
-     git tag "$TAG" "$SHA"
-   fi
-   if [ -z "$REMOTE_TAG" ]; then
-     bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-       --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
-     git push origin "$TAG_REF:$TAG_REF" || { echo "TAG PUSH FAILED — retain local tag; resume step 5"; exit 1; }
-   fi
-   echo "TAG VERIFIED AND PUBLISHED: $TAG at $SHA"
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/release-tag.sh" \
+     --approved-sha "<APPROVED_SHA>" --pr "<PR>" --repo "<REPO>" --tag "<TAG>" \
+     --origin-url "<ORIGIN_URL>" --origin-push-url "<ORIGIN_PUSH_URL>"
    ```
 
 6. **Clean up only after merge and tag confirmation.** Delete the remote phase branch only if it still points to the approved SHA. If auto-deletion already removed it, continue. A changed branch is retained for inspection.
@@ -681,34 +523,8 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
    Then prune the local branches whose upstream is gone. **Run these commands rather than a shell alias** — the workflow must not depend on the user's `~/.zshrc`, which a fresh machine, a subagent or a non-interactive shell may not have loaded.
 
    ```bash
-   # fence: prune
-   set -euo pipefail
-   git fetch --prune origin
-   BRANCHES="$(git for-each-ref --format='%(refname:lstrip=2) %(objectname) %(upstream:track)' refs/heads/)"
-   CURRENT="$(git symbolic-ref --quiet HEAD || true)"
-   WORKTREES="$(git worktree list --porcelain)"
-   DEFAULT_SHA="$(git rev-parse --verify "refs/remotes/origin/$DEFAULT_BRANCH^{commit}")"
-   RETAINED=""
-   CONSIDERED=""
-   while read -r b sha track; do
-     [ "$track" = "[gone]" ] && [ "refs/heads/$b" != "$CURRENT" ] || continue
-     CONSIDERED=yes
-     if grep -Fxq "branch refs/heads/$b" <<< "$WORKTREES"; then
-       echo "RETAINED — $b is checked out in another worktree"
-     elif [ "$sha" = "${APPROVED_SHA:-}" ] || git merge-base --is-ancestor "$sha" "$DEFAULT_SHA"; then
-       if git update-ref -d "refs/heads/$b" "$sha"; then
-         # update-ref keeps the tracking config; a later branch of this name would start [gone].
-         git config --remove-section "branch.$b" 2>/dev/null || true
-         continue
-       fi
-       echo "RETAINED — $b could not be deleted"
-     else
-       echo "RETAINED — $b holds commits absent from $DEFAULT_BRANCH"
-     fi
-     RETAINED=yes
-   done <<< "$BRANCHES"
-   [ -n "$CONSIDERED" ] || echo "Nothing to clean up."
-   [ -z "$RETAINED" ] || exit 1
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/prune.sh" \
+     --default-branch "<DEFAULT_BRANCH>" --approved-sha "<APPROVED_SHA>"
    ```
 
    Cleanup failures resume at step 6 and do not repeat release edits or merge.

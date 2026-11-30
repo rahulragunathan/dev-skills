@@ -83,8 +83,8 @@ class FenceMarkerTest(unittest.TestCase):
     # The fences the suites run; a missing marker would leave its tests selecting nothing.
     REQUIRED = {
         "external-review": {"failure-probe"},
-        "phase-workflow": {"first-push", "after-review", "record-check", "gate", "publish-record", "release-tag",
-                           "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan", "record-reset"},
+        "phase-workflow": {"first-push", "branch-cleanup", "return-to-default", "mid-scan", "dependency-scan",
+                           "record-reset"},
         "project-docs": {"roadmap-close"},
     }
 
@@ -738,8 +738,8 @@ class PassNineTest(unittest.TestCase):
         self.assertIn("`<old>` is the disposition the rule gave the row", order)
 
     def test_after_review_uses_pinned_commits_and_unsigned_log_output(self):
-        # Fails if the fence reads REVIEWED again or either log can print a signature.
-        code = fence(PW, "after-review")
+        # Fails if the script reads REVIEWED again or either log can print a signature.
+        code = (PW.parent / "after-review.sh").read_text()
         pin = 'REVIEWED_SHA="$(git rev-parse --verify "$REVIEWED^{commit}")"'
         self.assertIn(pin, code)
         self.assertNotRegex(code.split(pin, 1)[1], r"\$\{?REVIEWED\b")
