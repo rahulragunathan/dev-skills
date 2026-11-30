@@ -26,15 +26,22 @@ here — the plugin manifest's version is the only record of them.
 ### Changed
 
 - **`ENH-48`: the long shell blocks are scripts.** external-review's discovery, both review
-  loops and the probe, and phase-workflow's gate, release tag, merge, prune, after-review,
-  record checks and red check, now sit beside their skills. Each takes its inputs as flags and
-  reads nothing an earlier command exported; discovery writes its rungs to a file in the review
-  scratchpad, which the loops read. Every script a SKILL.md calls answers `--help`.
+  loops and the probe, and phase-workflow's first push, gate, record reset, release tag, merge,
+  branch cleanup, return to the default branch, prune, after-review, record checks and red check,
+  now sit beside their skills. Each takes its inputs as flags; no step reads a variable an earlier
+  command set, and the few blocks left inline take literal values from the phase record.
+  Discovery writes its rungs to a file in the review scratchpad, which the loops read, and removes
+  an old one first. Every script a SKILL.md calls answers `--help` with its whole header, and
+  exits 64 on a flag with no value. Tests check that each documented call passes the flags its
+  script requires, and only flags it parses.
 - §3 step 2 maps its passes to each tool. A pass a tool lacks is a recorded coverage gap; an
   empty or failed run is a failed pass, never a clean one.
 - The PR body's last line names the tool that ran the phase.
-- The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder and reports one that
-  leaves the repository.
+- §3 says a pass returning, such as `/security-review`'s report, does not end the turn: the next
+  step starts at once.
+- `red-check.sh` takes `--python` for a project whose environment is not `.venv`.
+- The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder, reports one that
+  leaves the repository, and skips an interpreter option's value (`python3 -W error x.py`).
 
 ### Fixed
 
@@ -1410,7 +1417,15 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.6...v2.6.0
+[2.5.6]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.5...v2.5.6
+[2.5.5]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.4...v2.5.5
+[2.5.4]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.3...v2.5.4
+[2.5.3]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.2...v2.5.3
+[2.5.2]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.1...v2.5.2
+[2.5.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.1...v2.5.0
 [2.4.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.0...v2.3.1
