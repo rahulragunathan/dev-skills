@@ -10,6 +10,20 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.5.6] - 2026-11-29
+
+### Added
+
+- **`KI-164`** filed: phase-workflow's step 2 needs `/simplify`, `/code-review` and
+  `/security-review`, which only Claude Code has, so a phase run from Codex or Antigravity
+  cannot finish it.
+
+### Changed
+
+- `KI-150` also covers the PR body's "Generated with Claude Code" line, and notes what Codex's
+  plugin docs say about `CLAUDE_PLUGIN_ROOT`. The ROADMAP order is now: the pre-setup batch,
+  then Codex and Antigravity setup, then design-review.
+
 ## [2.5.5] - 2026-11-29
 
 ### Fixed
