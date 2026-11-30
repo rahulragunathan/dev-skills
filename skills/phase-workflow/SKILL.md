@@ -139,6 +139,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
 1. **Confidence check:** explicitly answer "what am I least confident about right now?" (untested edge cases, quota/API assumptions, auth corners) and use it to direct extra tests/verification.
 2. **Consolidation, simplification and security analysis** of the codebase as it now stands. Run **the dependency scan, then `design-review` in `phase` mode, then `/simplify` on the whole branch diff, then `/code-review high`, then `/security-review`** — in that order. External review (step 5) comes after, and only then is the PR marked ready.
+   - **A pass returning is not the end of the turn.** `/simplify`, `/code-review` and `/security-review` each end with a report, and `/security-review` says its final reply must be the report alone. That shapes the pass's artifact, not when work stops: record it, act on its findings, and go straight on to the next pass, then steps 3 to 7, including the external review. Only the gate, a decision that is the user's, or a blocker ends a turn mid-retrospective.
    - **The last three passes by tool.** `/simplify`, `/code-review` and `/security-review` are Claude Code commands. Another tool runs each pass as this table says:
 
      | Pass | Claude Code | Codex | Antigravity |
