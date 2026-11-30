@@ -17,8 +17,8 @@ here — the plugin manifest's version is the only record of them.
 - **The plugin installs and runs in Codex and Antigravity**, from GitHub, as it does in Claude
   Code. README gives each tool's install and update commands.
 - **`tests/smoke-matrix.sh`** runs the plugin in Claude Code, Codex or Antigravity: Codex and
-  Antigravity install the pushed branch, and Claude Code loads the checkout, which must be clean
-  and at that branch's tip. One agent session follows the skills in a fixture repository at a
+  Antigravity install the pushed branch, and Claude Code loads a read-only snapshot of the checkout,
+  which must be clean and at that branch's tip. One agent session follows the skills in a fixture repository at a
   path with a space, and the script checks the exit codes it wrote and the session's own. It
   refuses to run over a real install of the plugin. AGENTS.md has it run in all three tools
   before a PR is marked ready.

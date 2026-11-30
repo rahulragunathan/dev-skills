@@ -409,8 +409,6 @@ A grouped entry for `tests/smoke-matrix.sh`.
   prompt keeps it in the fixture. Source: gpt-6.2-sol:high (sol-c3-2).
 - The exit codes are the session's own report; the script cannot tell that the named commands
   ran. Source: gpt-6.2-sol:high (sol-c3-6).
-- The Claude Code route loads the live checkout, so files git ignores there, and edits after the
-  check, reach the session. Source: gpt-6.2-sol:high (sol-p2-c1-3).
 - The branch check accepts a ref ending in `refs/heads/<branch>`; the Codex route installs a
   branch that can move after the check; the result reader reads 16 bytes and can follow a
   replaced file. Source:

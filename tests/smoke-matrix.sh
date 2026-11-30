@@ -3,8 +3,8 @@
 #
 #   bash tests/smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]
 #
-# Claude Code loads this checkout with --plugin-dir. Codex and Antigravity install from GitHub,
-# as a user would, at BRANCH (default: the checked-out branch, which must be pushed). One agent
+# Claude Code loads a read-only snapshot of the checked-out commit with --plugin-dir. Codex and
+# Antigravity install from GitHub, as a user would, at BRANCH (default: the checked-out branch, which must be pushed). One agent
 # session then follows the skills in a fixture repository, at a path with a space, and writes each
 # step's exit code to a file; this script checks those files, so the result does not depend on
 # reading the agent's prose. Those files are the agent's own report, though: the script cannot see
@@ -110,8 +110,11 @@ Then stop. Do not commit, push or change any other file."
 cd "$FIX" || exit 1
 session_rc=0
 case "$TOOL" in
-  # --add-dir: the session reads the skill's own files, which sit outside the fixture.
-  claude) claude -p --plugin-dir "$CHECKOUT" --add-dir "$CHECKOUT" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
+  # A read-only snapshot of the tested commit: the session reads the skill's files (--add-dir,
+  # since they sit outside the fixture) but cannot write to them, and sees nothing git ignores.
+  claude) SNAP="$WORK/plugin"; mkdir -p "$SNAP" && git -C "$CHECKOUT" archive "$TESTED" | tar -x -C "$SNAP" \
+            && chmod -R a-w "$SNAP" || { echo "FAIL cannot snapshot $TESTED"; exit 1; }
+          claude -p --plugin-dir "$SNAP" --add-dir "$SNAP" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null || session_rc=$? ;;
   agy) agy -p "$PROMPT" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
 esac
@@ -145,6 +148,6 @@ fi
 trap - EXIT
 uninstall || fails=$((fails + 1))
 echo "tested commit: $TESTED ($REF)"
-if [ "$fails" -eq 0 ]; then rm -rf -- "$WORK"; exit 0; fi
+if [ "$fails" -eq 0 ]; then chmod -R u+w -- "$WORK"; rm -rf -- "$WORK"; exit 0; fi
 echo "kept for inspection: $WORK (session transcript: $WORK/session.txt)"
 exit 1
