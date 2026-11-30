@@ -30,6 +30,14 @@ case "$TOOL" in claude|codex|agy) ;; *) usage ;; esac
 CHECKOUT="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 REPO_URL="https://github.com/rahulragunathan/dev-skills"
 REF="${REF:-$(git -C "$CHECKOUT" symbolic-ref --quiet --short HEAD)}"
+[ -n "$REF" ] || { echo "no branch checked out: pass --ref BRANCH (a pushed branch)" >&2; exit 64; }
+# The test install uses the real name, so a real install would be removed with it: refuse instead.
+case "$TOOL" in
+  codex) ! codex plugin list 2>/dev/null | grep -q "^dev-skills@" \
+           || { echo "dev-skills is already installed in Codex; remove it first" >&2; exit 1; } ;;
+  agy) ! agy plugin list 2>/dev/null | grep -q "^- dev-skills " \
+         || { echo "dev-skills is already installed in Antigravity; remove it first" >&2; exit 1; } ;;
+esac
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/smoke matrix.XXXXXX")"
 FIX="$WORK/fixture repo"
 OUT="$FIX/smoke"
@@ -56,6 +64,7 @@ trap uninstall EXIT
 case "$TOOL" in
   codex) codex plugin marketplace add rahulragunathan/dev-skills --ref "$REF" >/dev/null \
            && codex plugin add dev-skills@dev-skills >/dev/null || { echo "FAIL install"; exit 1; } ;;
+  # `agy plugin install <url>` takes no branch, so the branch is cloned and installed from there.
   agy) git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$WORK/src" \
          && agy plugin install "$WORK/src" >/dev/null || { echo "FAIL install"; exit 1; } ;;
 esac

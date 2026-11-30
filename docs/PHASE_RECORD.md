@@ -18,13 +18,11 @@ appended. When no phase is in flight the body is the single line `No phase in fl
 | `MERGE_METHOD` | `squash` |
 | Branched from | `origin/main` at `7960ee6` |
 | Started | 2026-11-29 |
-| Plan | `~/.claude/plans/2026-11-29-pre-setup-plan.md` |
 | `PR` | 24 |
 | Release | 2.6.0 |
 
-Companion repositories in this phase, each with its own record: `rahulragunathan/drawio` and
-`rahulragunathan/dev-setup`, both on `feature/pre-setup`. Merge order: this one, then drawio, then
-dev-setup.
+Companion repository in this phase, with its own record: `rahulragunathan/drawio`, on
+`feature/pre-setup`. This one merges first.
 
 What the phase did: KI-150, KI-164 and ENH-48 closed. Every helper is named from `${SKILL_DIR}`;
 sixteen blocks became flag-taking scripts, and no step reads a variable an earlier command set.

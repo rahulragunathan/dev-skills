@@ -39,7 +39,8 @@ codex plugin marketplace add rahulragunathan/dev-skills
 codex plugin add dev-skills@dev-skills
 ```
 
-To update after a release: `codex plugin marketplace upgrade`.
+To update after a release: `codex plugin marketplace upgrade dev-skills`, then run the
+`codex plugin add` command again.
 
 **Antigravity** installs it from GitHub too. Skills load under their own names, without the
 `dev-skills:` prefix. To update after a release, run the same command again: it replaces the
