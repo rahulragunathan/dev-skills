@@ -889,7 +889,8 @@ class SkillDirTest(unittest.TestCase):
     """Helpers are named from ${SKILL_DIR}, which every tool can resolve, never CLAUDE_PLUGIN_ROOT (KI-150)."""
 
     PLUGIN_ROOT_USE = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/")
-    INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:[^\n`]|\\\n)*)')
+    # A continued line's backslash-newline is tried first, or the call would end at the first line.
+    INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:\\\n|[^\n`])*)')
 
     def test_no_skill_names_a_helper_from_the_plugin_root(self):
         # Fails if a SKILL.md, script or module still builds a path from CLAUDE_PLUGIN_ROOT, which
@@ -914,6 +915,22 @@ class SkillDirTest(unittest.TestCase):
                 for flag in re.findall(r"(?<![\w-])--[a-z][\w-]*", m.group(2)):
                     if flag not in usage:
                         problems.append(f"{skill.parent.name}: {m.group(1)} takes no {flag}")
+        self.assertEqual(problems, [])
+
+    def test_every_documented_script_call_passes_the_flags_its_script_requires(self):
+        # Fails if a SKILL.md calls a script without a flag its usage line requires (one not in
+        # [brackets]), so the call would stop at the script's usage check.
+        problems = []
+        for skill in SKILLS:
+            for m in self.INVOCATION.finditer(skill.read_text()):
+                script = (skill.parent / m.group(1)).resolve()
+                usage = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)",
+                                  script.read_text(), re.M) if script.is_file() else None
+                if not usage:
+                    continue
+                required = re.findall(r"(?<![\w-])--[a-z][\w-]*", re.sub(r"\[[^\]]*\]", "", usage.group(1)))
+                problems += [f"{skill.parent.name}: {m.group(1)} called without {flag}"
+                             for flag in required if flag not in m.group(2)]
         self.assertEqual(problems, [])
 
     def test_scripts_find_their_siblings_from_a_copy_at_a_path_with_a_space(self):
