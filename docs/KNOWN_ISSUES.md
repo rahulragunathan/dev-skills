@@ -413,7 +413,7 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The Claude Code route loads the live checkout, so files git ignores there, and edits after the
   check, reach the session. Source: gpt-6.2-sol:high (sol-p2-c1-3).
 - The branch check accepts a ref ending in `refs/heads/<branch>`; the Codex route installs a
-  branch that can move after the check; the list match misses a bare `dev-skills@dev-skills`
+  branch that can move after the check; the list match misses a bare `<plugin>@<plugin>`
   line; the result reader reads 16 bytes and can follow a replaced file. Source:
   gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
 
