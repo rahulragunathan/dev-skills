@@ -10,7 +10,7 @@
 # reading the agent's prose. --with-review also runs the tool's §3 step 2 correctness route.
 #
 # It runs a model session and changes the tool's plugin list, so it is not part of the test
-# suite: run it before marking a PR ready (docs/CONTRIBUTING.md). The test install is removed at
+# suite: run it before marking a PR ready (AGENTS.md). The test install is removed at
 # the end. Exit 0 when every check passed, 1 when one failed, 64 on usage.
 
 set -uo pipefail

@@ -23,6 +23,21 @@ rationale only where its absence would leave the instruction ambiguous.
 anyone can read in a man page is out of scope. Project methodology and the specific nuances
 people get wrong are in scope.
 
+## Before a PR is marked ready
+
+**Run the smoke matrix in all three tools on the PR's final head.** The unit suites cannot show
+that an installed plugin runs in another tool, so `tests/smoke-matrix.sh` installs it from the
+pushed branch and has one agent session follow the skills:
+
+```bash
+bash tests/smoke-matrix.sh claude --with-review
+bash tests/smoke-matrix.sh codex --with-review
+bash tests/smoke-matrix.sh agy --with-review
+```
+
+Each run starts a model session and removes its test install at the end. Record each result in
+the PR's review record; a failure blocks the PR like a failing test.
+
 ## Roadmap hygiene
 
 The roadmap rules and templates are in `project-docs`; `phase-workflow` keeps the KI/ENH/UNK

@@ -10,6 +10,42 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-11-29 — pre-setup
+
+### Added
+
+- **The plugin installs and runs in Codex and Antigravity**, from GitHub, as it does in Claude
+  Code. README gives each tool's install and update commands.
+- **`tests/smoke-matrix.sh`** installs the plugin from a pushed branch in Claude Code, Codex or
+  Antigravity, has one agent session follow the skills in a fixture repository at a path with a
+  space, and checks the exit codes it wrote. AGENTS.md has it run in all three tools before a PR
+  is marked ready.
+- **`codex-review.sh`**: in Codex, phase-workflow §3 step 2's correctness pass runs
+  `codex review --base` in a detached worktree at the candidate head, read-only.
+
+### Changed
+
+- **`ENH-48`: the long shell blocks are scripts.** external-review's discovery, both review
+  loops and the probe, and phase-workflow's gate, release tag, merge, prune, after-review,
+  record checks and red check, now sit beside their skills. Each takes its inputs as flags and
+  reads nothing an earlier command exported; discovery writes its rungs to a file in the review
+  scratchpad, which the loops read. Every script a SKILL.md calls answers `--help`.
+- §3 step 2 maps its passes to each tool. A pass a tool lacks is a recorded coverage gap; an
+  empty or failed run is a failed pass, never a clean one.
+- The PR body's last line names the tool that ran the phase.
+- The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder and reports one that
+  leaves the repository.
+
+### Fixed
+
+- **`KI-150`: helper commands needed `CLAUDE_PLUGIN_ROOT`, which Codex and Antigravity do not
+  set.** Each SKILL.md names its helpers as `${SKILL_DIR}/<name>`, says once that the agent
+  replaces it with the folder holding that SKILL.md, and guards it with `:?`, so an unreplaced
+  name stops with a message. A test fails on any `CLAUDE_PLUGIN_ROOT` under `skills/` and runs
+  every documented script from a copy of the plugin at a path with a space.
+- **`KI-164`: phase end needed review commands only Claude Code has.** §3 step 2 now maps each
+  pass to Codex and Antigravity, as listed under Changed.
+
 ## [2.5.6] - 2026-11-29
 
 ### Added

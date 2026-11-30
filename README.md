@@ -1,8 +1,11 @@
 # dev-skills
 
+> **Supports Claude Code, Codex and Antigravity.** Each installs the plugin from GitHub
+> ([Install](#install)).
+
 Agent skills for a phase-based development process: plan review, phase gates, structural design
-review, and outside review from other models. They are written as standard Agent Skills, so the
-same folders work in Claude Code and in Codex.
+review, and outside review from other models. They are written as standard Agent Skills, and
+each helper finds its own files, so the same plugin runs in all three tools.
 
 ## Skills
 
@@ -29,8 +32,26 @@ claude plugin install dev-skills@dev-skills
 To try unreleased skill text for one session, load a checkout directly:
 `claude --plugin-dir <checkout>`.
 
-**Codex** reads skills as plain folders. Link each folder under `skills/` into Codex's skills
-directory.
+**Codex** installs the same plugin from GitHub. Skills load as `dev-skills:<skill>`.
+
+```bash
+codex plugin marketplace add rahulragunathan/dev-skills
+codex plugin add dev-skills@dev-skills
+```
+
+To update after a release: `codex plugin marketplace upgrade`.
+
+**Antigravity** installs it from GitHub too. Skills load under their own names, without the
+`dev-skills:` prefix. To update after a release, run the same command again: it replaces the
+installed copy.
+
+```bash
+agy plugin install https://github.com/rahulragunathan/dev-skills
+```
+
+phase-workflow's end-of-phase passes `/simplify`, `/code-review` and `/security-review` are
+Claude Code commands. In Codex the correctness pass runs `codex review` instead, and each pass a
+tool lacks is recorded as a coverage gap (phase-workflow §3 step 2).
 
 ## External tools
 
