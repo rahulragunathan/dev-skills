@@ -112,6 +112,10 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
   moment. `red-check.sh` takes `new-tests/.` as a
   file and resolves a bare `--python` from the audit tree. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 3).
+- `codex-review.sh` clears `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, global and system config
+  for the clone, checkout and reviewer, but not `GIT_CONFIG` or `GIT_EXTERNAL_DIFF`; the reviewer
+  test does not cover system config or `GIT_CONFIG_COUNT` alone. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (post-gate review).
 
 ### Steps To Reproduce
 
@@ -413,6 +417,10 @@ A grouped entry for `tests/smoke-matrix.sh`.
   branch that can move after the check; the result reader reads 16 bytes and can follow a
   replaced file. Source:
   gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
+- The Claude Code snapshot comes from `git archive`, so tracked symlinks and `export-ignore` or
+  `export-subst` attributes carry into it; the session's Bash can still write outside it; no
+  smoke check notices if the snapshot is dropped. Source: gpt-6.2-sol:high, gemini-4-neon-high
+  (post-gate review).
 
 ### Steps To Reproduce
 
