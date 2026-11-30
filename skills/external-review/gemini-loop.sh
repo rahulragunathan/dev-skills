@@ -30,18 +30,21 @@ done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] || usage
 # These go into file names, so they are plain words.
 case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
-[ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
-# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
-# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
-grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
-  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
-case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
-  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
-esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
-rm -f -- "$DIR"/gemini_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_*
+rm -f -- "$DIR"/gemini_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
+  || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
+# The rung file is data, read once so every check and use sees the same bytes. Each rung is a
+# plain model name, starting with a letter or digit, so it can neither glob, name a path nor
+# pass for a flag; and each reviewer has exactly one line: a missing line is a broken
+# discovery, not an empty ladder.
+SNAP="$(cat -- "$DIR/rungs" 2>/dev/null)" || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
+[ "$(printf '%s\n' "$SNAP" | grep -Ec '^codex( |$)')" = 1 ] && [ "$(printf '%s\n' "$SNAP" | grep -Ec '^gemini( |$)')" = 1 ] \
+  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
+case " $(printf '%s\n' "$SNAP" | sed -En 's/^(codex|gemini) //p' | tr '\n' ' ') " in
+  *[!A-Za-z0-9._:\ -]*|*" -"*|*" ."*|*" :"*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+esac
 set -f   # the rungs are split on spaces, never globbed
-RUNGS="$(sed -n 's/^gemini //p' "$DIR/rungs")"
+RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^gemini //p')"
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
 
 PROMPT="$(cat "$DIR/gemini_prompt_p${N}_c${CHUNK}.txt" 2>/dev/null)" && [ -n "$PROMPT" ] \

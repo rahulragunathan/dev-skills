@@ -57,7 +57,11 @@ else
   echo "agy models failed — record no output for Gemini, do not run; agy-models.err says why"
 fi
 
-# Written whole, then renamed, so no reader sees a half-written file.
-printf 'codex %s\ngemini %s\n' "$codex" "$gemini" > "$DIR/rungs.new" && mv -f -- "$DIR/rungs.new" "$DIR/rungs" \
-  || { echo "refused: cannot write $DIR/rungs"; exit 1; }
+# Written whole to a staging file of its own, then renamed onto the exact name, so no reader
+# sees a half-written file and no existing link is written through.
+[ ! -e "$DIR/rungs" ] || { echo "refused: $DIR/rungs could not be cleared"; exit 1; }
+tmp="$(mktemp "$DIR/rungs.XXXXXX")" || { echo "refused: cannot write in $DIR"; exit 1; }
+if ! { printf 'codex %s\ngemini %s\n' "$codex" "$gemini" > "$tmp" && mv -f -- "$tmp" "$DIR/rungs" && [ -f "$DIR/rungs" ]; }; then
+  rm -f -- "$tmp"; echo "refused: cannot write $DIR/rungs"; exit 1
+fi
 echo "rungs: codex [$codex] gemini [$gemini] -> $DIR/rungs"

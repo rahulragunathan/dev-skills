@@ -106,6 +106,8 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
 - `codex-review.sh` runs that share one `--out` can publish each other's answer, and some helpers
   pass a git failure's own exit code (2, 128) where their headers promise 1.
   Source: gpt-6.2-sol:high (sol-c2-5, sol-c2-18).
+- Interrupting `codex-review.sh` does not stop the reviewer it started; the clone waits for it.
+  Source: gpt-6.2-sol:high (sol-p2-c1-11).
 
 ### Steps To Reproduce
 
@@ -176,42 +178,6 @@ Owned by the design-review stage, which follows this reset: rework the harness a
 not member by member.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
-<a id="ki-165"></a>
-
-## KI-165 — The gate marks the PR ready before its review record is published
-
-**Severity:** High
-**Likelihood:** Likely
-**Path:** Happy Path
-**Area:** Code
-**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `gh pr ready`
-
-### What Happens
-
-§3 step 7 runs `gate.sh`, which marks the PR ready for review, and only then
-`publish-record.sh`, which replaces the body with the review record. If publishing fails, the
-PR is ready with its draft body and no record or smoke results.
-
-### Steps To Reproduce
-
-1. In a fixture with a draft PR at the inspected head, run `gate.sh` as §3 step 7 says.
-2. Make `publish-record.sh` fail, for example with an unreadable `--record-file`.
-3. The PR is ready for review with the draft body; it should still be a draft.
-
-### Example Scenario
-
-A network error between the two commands leaves a reviewer notified of a PR whose evidence
-is not on it.
-
-### Notes For A Fix
-
-Publish and verify the record while the PR is a draft, then mark it ready as the gate's last
-change at the inspected head. Source: gpt-6.2-sol:high (sol-c2-2).
-
-**Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
 
 ---
 
@@ -382,6 +348,42 @@ helpers (KI-160).
 
 ---
 
+<a id="ki-165"></a>
+
+## KI-165 — The gate marks the PR ready before its review record is published
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `gh pr ready`
+
+### What Happens
+
+§3 step 7 runs `gate.sh`, which marks the PR ready for review, and only then
+`publish-record.sh`, which replaces the body with the review record. If publishing fails, the
+PR is ready with its draft body and no record or smoke results.
+
+### Steps To Reproduce
+
+1. In a fixture with a draft PR at the inspected head, run `gate.sh` as §3 step 7 says.
+2. Make `publish-record.sh` fail, for example with an unreadable `--record-file`.
+3. The PR is ready for review with the draft body; it should still be a draft.
+
+### Example Scenario
+
+A network error between the two commands leaves a reviewer notified of a PR whose evidence
+is not on it.
+
+### Notes For A Fix
+
+Publish and verify the record while the PR is a draft, then mark it ready as the gate's last
+change at the inspected head. Source: gpt-6.2-sol:high (sol-c2-2).
+
+**Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
+
+---
+
 <a id="ki-168"></a>
 
 ## KI-168 — Edge cases in the smoke matrix
@@ -400,6 +402,8 @@ A grouped entry for `tests/smoke-matrix.sh`.
   prompt keeps it in the fixture. Source: gpt-6.2-sol:high (sol-c3-2).
 - The exit codes are the session's own report; the script cannot tell that the named commands
   ran. Source: gpt-6.2-sol:high (sol-c3-6).
+- The Claude Code route loads the live checkout, so files git ignores there, and edits after the
+  check, reach the session. Source: gpt-6.2-sol:high (sol-p2-c1-3).
 
 ### Steps To Reproduce
 
@@ -444,13 +448,14 @@ still needs an export and contacts Codex.
 
 ### Example Scenario
 
-ENH-47 lets Codex run the workflow; its review is then Gemini-only, and every probe stops
-until someone builds a Codex export nobody uses.
+A phase run from Codex already has a Gemini-only review, since Codex is the author, yet every
+probe stops until someone builds a Codex export nobody uses.
 
 ### Notes For A Fix
 
 Give `probe.sh` a way to name the eligible reviewers, and require `--root` only when Codex is
-one of them. Land it with ENH-47. Source: gpt-6.2-sol:high (sol-c1-3).
+one of them. ENH-47, which adds Claude as a reviewer, is a natural place to do it. Source:
+gpt-6.2-sol:high (sol-c1-3).
 
 **Source:** gpt-6.2-sol:high — phase review, pre-setup 2026-11-30.
 
@@ -471,7 +476,9 @@ one of them. Land it with ENH-47. Source: gpt-6.2-sol:high (sol-c1-3).
 `SkillDirTest` matches only `"${SKILL_DIR}/x.sh"` calls, so the `python3 -I` calls to
 `roadmap.py`, `name_check.py`, `phase-record.py` and `dependency-scan.py` are never checked for
 existence or flags. The relocated-copy test runs `--help` on most scripts, which exits before any
-sibling is called.
+sibling is called. The required-flag check also counts a flag named in a trailing comment or
+another argument's value, and the name-check option tests do not assert that a Python or Node
+script is found. Source: gpt-6.2-sol:high (sol-p2-c1-14, sol-p2-c2-10).
 
 ### Steps To Reproduce
 
@@ -639,6 +646,8 @@ production boundaries.
   production boundaries. Source: gpt-6.2-sol:high (sol-49, sol-50). This was KI-141 and KI-147.
 - `phase-git.bats` writes fixture paths into generated shell source, so a temporary path with a
   space or a `$` breaks the fixture rather than the code. Source: gpt-6.2-sol:high (sol-c3-13).
+- The new review-loop and codex-review fixtures also write paths into generated shell stubs.
+  Source: gpt-6.2-sol:high (sol-p2-c2-5).
 
 ### Steps To Reproduce
 

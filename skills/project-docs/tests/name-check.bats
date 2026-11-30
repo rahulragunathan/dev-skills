@@ -709,3 +709,13 @@ PY
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"outside.sh"* ]]
 }
+
+@test "a shell's -e is errexit, and the word after -- is the script even with a leading dash" {
+  # Fails if `bash -e x.sh` is read as a command string, so x.sh goes unchecked, or the operand
+  # after `--` is skipped because it starts with `-`.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `bash -e skills/gone3.sh` and `python3 -W error skills/gone4.py`.'
+  check
+  [[ "$output" == *"missing command skills/gone3.sh"* ]] || false
+  [[ "$output" == *"missing command skills/gone4.py"* ]] || false
+}

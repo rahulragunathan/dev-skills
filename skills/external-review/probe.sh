@@ -25,18 +25,20 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$DIR" ] || usage
-[ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside probe.sh in $here"; exit 1; }
-# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
-# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
-grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
+# The rung file is data, read once so every check and use sees the same bytes. Each rung is a
+# plain model name, starting with a letter or digit, so it can neither glob, name a path nor
+# pass for a flag; and each reviewer has exactly one line: a missing line is a broken
+# discovery, not an empty ladder.
+SNAP="$(cat -- "$DIR/rungs" 2>/dev/null)" || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
+[ "$(printf '%s\n' "$SNAP" | grep -Ec '^codex( |$)')" = 1 ] && [ "$(printf '%s\n' "$SNAP" | grep -Ec '^gemini( |$)')" = 1 ] \
   || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
-case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
-  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+case " $(printf '%s\n' "$SNAP" | sed -En 's/^(codex|gemini) //p' | tr '\n' ' ') " in
+  *[!A-Za-z0-9._:\ -]*|*" -"*|*" ."*|*" :"*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
 esac
 set -f   # the rungs are split on spaces, never globbed
-CODEX_RUNGS="$(sed -n 's/^codex //p' "$DIR/rungs")"
-GEMINI_RUNGS="$(sed -n 's/^gemini //p' "$DIR/rungs")"
+CODEX_RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^codex //p')"
+GEMINI_RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^gemini //p')"
 PROBE_ARGS=()
 for m in $CODEX_RUNGS; do
   slug="${m%%:*}"

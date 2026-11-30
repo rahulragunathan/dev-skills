@@ -133,7 +133,7 @@ review() {
   # Fails if a symlink in the candidate lets the reviewer read a file outside the repository.
   printf 'secret\n' > "$TEST_TMP/outside.txt"
   ln -s "$TEST_TMP/outside.txt" link.txt; git add link.txt; git commit -qm link
-  printf '#!/bin/sh\n[ -L link.txt ] && echo LIVE-LINK > "%s/link-state" || echo inert > "%s/link-state"\necho "No findings."\n' "$TEST_TMP" "$TEST_TMP" > "$TEST_TMP/bin/codex"
+  printf '#!/bin/sh\nif [ -L link.txt ]; then echo LIVE-LINK; elif [ -f link.txt ]; then echo inert; else echo MISSING; fi > "%s/link-state"\necho "No findings."\n' "$TEST_TMP" > "$TEST_TMP/bin/codex"
   run bash "$SCRIPT" --base "$BASE" --head "$(git rev-parse HEAD)" --model gpt-x:high --out "$TEST_TMP/out.txt"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/link-state")" = inert ]

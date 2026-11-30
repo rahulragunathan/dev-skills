@@ -34,21 +34,26 @@ done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] && [ -n "$PROMPT_FILE" ] || usage
 # These go into file names, so they are plain words.
 case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
-[ -f "$DIR/rungs" ] || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
-# The rung file is data. Each rung is a plain model name, so it can neither glob nor name a path,
-# and both reviewers' lines must be there: a missing line is a broken discovery, not an empty ladder.
-grep -Eq '^codex( |$)' "$DIR/rungs" && grep -Eq '^gemini( |$)' "$DIR/rungs" \
-  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
-case "$(sed -En 's/^(codex|gemini) //p' "$DIR/rungs" | tr '\n' ' ')" in
-  *[!A-Za-z0-9._:\ -]*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
-esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
-rm -f -- "$DIR"/codex_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_*
+rm -f -- "$DIR"/codex_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
+  || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
+# The rung file is data, read once so every check and use sees the same bytes. Each rung is a
+# plain model name, starting with a letter or digit, so it can neither glob, name a path nor
+# pass for a flag; and each reviewer has exactly one line: a missing line is a broken
+# discovery, not an empty ladder.
+SNAP="$(cat -- "$DIR/rungs" 2>/dev/null)" || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
+[ "$(printf '%s\n' "$SNAP" | grep -Ec '^codex( |$)')" = 1 ] && [ "$(printf '%s\n' "$SNAP" | grep -Ec '^gemini( |$)')" = 1 ] \
+  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
+case " $(printf '%s\n' "$SNAP" | sed -En 's/^(codex|gemini) //p' | tr '\n' ' ') " in
+  *[!A-Za-z0-9._:\ -]*|*" -"*|*" ."*|*" :"*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
+esac
 set -f   # the rungs are split on spaces, never globbed
-RUNGS="$(sed -n 's/^codex //p' "$DIR/rungs")"
+RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^codex //p')"
 [ -n "$RUNGS" ] || { echo "no Codex rung — record no output for Codex"; exit 0; }
 [ -n "$ROOT" ] || { echo "no --root — prepare the review root with codex-root.sh first"; exit 1; }
-[ -s "$PROMPT_FILE" ] || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
+# A readable file with some text that is not whitespace.
+[ -f "$PROMPT_FILE" ] && [ -r "$PROMPT_FILE" ] && grep -q '[^[:space:]]' -- "$PROMPT_FILE" \
+  || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside codex-loop.sh in $here"; exit 1; }
 
 for m in $RUNGS; do

@@ -7,7 +7,9 @@
 # as a user would, at BRANCH (default: the checked-out branch, which must be pushed). One agent
 # session then follows the skills in a fixture repository, at a path with a space, and writes each
 # step's exit code to a file; this script checks those files, so the result does not depend on
-# reading the agent's prose. --with-review also runs the tool's §3 step 2 correctness route.
+# reading the agent's prose. Those files are the agent's own report, though: the script cannot see
+# that the commands ran, or from which folder (KI-168). --with-review also runs the tool's §3
+# step 2 correctness route.
 #
 # It runs a model session and changes the tool's plugin list, so it is not part of the test
 # suite: run it before marking a PR ready (AGENTS.md). The test install is removed at
@@ -34,14 +36,18 @@ REF="${REF:-$(git -C "$CHECKOUT" symbolic-ref --quiet --short HEAD)}"
 # Every tool tests one commit: the checkout, clean, at the tip of the pushed branch.
 TESTED="$(git -C "$CHECKOUT" rev-parse HEAD)" || exit 1
 [ -z "$(git -C "$CHECKOUT" status --porcelain)" ] || { echo "the checkout has uncommitted changes; commit and push first" >&2; exit 1; }
-REMOTE="$(git -C "$CHECKOUT" ls-remote origin "refs/heads/$REF" | cut -f1)"
-[ "$REMOTE" = "$TESTED" ] || { echo "origin's $REF (${REMOTE:-absent}) is not the checkout's HEAD ($TESTED); push first" >&2; exit 1; }
+# Checked against the repository the tools install from, not the checkout's origin.
+REMOTE="$(git ls-remote "$REPO_URL" "refs/heads/$REF")" || { echo "cannot read $REPO_URL" >&2; exit 1; }
+REMOTE="${REMOTE%%[[:space:]]*}"
+[ "$REMOTE" = "$TESTED" ] || { echo "$REPO_URL's $REF (${REMOTE:-absent}) is not the checkout's HEAD ($TESTED); push first" >&2; exit 1; }
 # The test install uses the real name, so a real install would be removed with it: refuse instead.
+# A plugin list that cannot be read counts as installed: refuse rather than guess.
 case "$TOOL" in
-  codex) ! codex plugin list 2>/dev/null | grep -q "^dev-skills@" \
-           || { echo "dev-skills is already installed in Codex; remove it first" >&2; exit 1; } ;;
-  agy) ! agy plugin list 2>/dev/null | grep -q "^- dev-skills " \
-         || { echo "dev-skills is already installed in Antigravity; remove it first" >&2; exit 1; } ;;
+  codex) list="$(codex plugin list 2>/dev/null && codex plugin marketplace list 2>/dev/null)" && [ -n "$list" ] \
+           && ! printf '%s\n' "$list" | grep -Eq "^dev-skills@dev-skills[[:space:]]|^dev-skills[[:space:]]" \
+           || { echo "dev-skills may already be installed in Codex (or its plugin list is unreadable); remove it first" >&2; exit 1; } ;;
+  agy) list="$(agy plugin list 2>/dev/null)" && [ -n "$list" ] && ! printf '%s\n' "$list" | grep -q "^- dev-skills " \
+         || { echo "dev-skills may already be installed in Antigravity (or its plugin list is unreadable); remove it first" >&2; exit 1; } ;;
 esac
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/smoke matrix.XXXXXX")" && [ -d "$WORK" ] || { echo "cannot create a temporary folder" >&2; exit 1; }
 FIX="$WORK/fixture repo"
@@ -70,12 +76,15 @@ uninstall() {
 }
 # On an early exit, clean up; the normal end calls uninstall itself and counts its result.
 trap uninstall EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 case "$TOOL" in
   codex) codex plugin marketplace add rahulragunathan/dev-skills --ref "$REF" >/dev/null \
            && codex plugin add dev-skills@dev-skills >/dev/null || { echo "FAIL install"; exit 1; } ;;
   # `agy plugin install <url>` takes no branch, so the branch is cloned and installed from there.
   agy) git clone -q --depth 1 --branch "$REF" "$REPO_URL" "$WORK/src" \
-         && agy plugin install "$WORK/src" >/dev/null || { echo "FAIL install"; exit 1; } ;;
+         && [ "$(git -C "$WORK/src" rev-parse HEAD)" = "$TESTED" ] \
+         && agy plugin install "$WORK/src" >/dev/null || { echo "FAIL install (or the branch moved)"; exit 1; } ;;
 esac
 
 # --- one session follows the skills ----------------------------------------------------------

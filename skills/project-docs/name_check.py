@@ -55,9 +55,12 @@ SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh)")
 PLUGIN_ROOT = re.compile(r"^\$\{?CLAUDE_PLUGIN_ROOT\}?/")
 # `${SKILL_DIR}`, optionally with a `:?message` guard: the folder holding the doc that names it.
 # Interpreter options whose value is the next word, so it is not the script.
-OPTION_WITH_VALUE = {"-W", "-X", "-r", "--require", "-o"}
-# Interpreter options after which the command runs a module or a string, not a script file.
-MODE_SWITCH = {"-m", "-c", "-e"}
+# Per interpreter: the options whose value is the next word, and the options after which the
+# command runs a module or a string rather than a script file. A shell's -e is errexit.
+OPTION_WITH_VALUE = {"python3": {"-W", "-X"}, "python": {"-W", "-X"}, "node": {"-r", "--require"},
+                     "bash": {"-o"}, "sh": {"-o"}}
+MODE_SWITCH = {"python3": {"-m", "-c"}, "python": {"-m", "-c"}, "node": {"-e", "-p"},
+               "bash": {"-c"}, "sh": {"-c"}}
 SKILL_DIR = re.compile(r"^\$\{SKILL_DIR(?::\?[^}]*)?\}/")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 HTML_ID = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
@@ -343,13 +346,13 @@ def check_command(repo, words, doc_dir, found) -> str | None:
         # Skip the interpreter's own options, such as `python3 -I`, to reach the script. An
         # option that takes a value (`-W error`, `-o pipefail`) skips its value too; `--` ends
         # the options; a mode switch (`-m`, `-c`, `-e`) means no script file follows.
-        at = 1
-        while at < len(words) and words[at].startswith("-") and words[at] not in MODE_SWITCH:
+        at, ended = 1, False
+        while at < len(words) and words[at].startswith("-") and words[at] not in MODE_SWITCH[first]:
             if words[at] == "--":
-                at += 1
+                at, ended = at + 1, True
                 break
-            at += 2 if words[at] in OPTION_WITH_VALUE else 1
-        if at < len(words) and not words[at].startswith("-"):
+            at += 2 if words[at] in OPTION_WITH_VALUE[first] else 1
+        if at < len(words) and (ended or not words[at].startswith("-")):
             operand = locate(repo, path_token(words[at]), doc_dir)
             if operand:
                 first, script, args = words[at], operand, words[at + 1:]

@@ -10,7 +10,7 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
-## [2.6.0] - 2026-11-29 — pre-setup
+## [2.6.0] - 2026-11-30 — pre-setup
 
 ### Added
 
@@ -50,6 +50,9 @@ here — the plugin manifest's version is the only record of them.
   rung file missing a reviewer's line, and clear an attempt's files before any check. Discovery
   keeps a new scratchpad private, refuses an unknown effort, and writes its rung file whole.
 - A flag's value can no longer be another flag: each script exits 64 instead.
+- Each SKILL.md says how to quote a substituted value that holds a shell character.
+- The name check reads each interpreter's own options: a shell's `-e` is errexit, Python's `-m`
+  and `-c` and Node's `-e` run no script file, and the word after `--` is the script.
 - `KI-165` to `KI-168` filed from the phase's external review; the rest of its findings are
   fixed here or added to grouped entries.
 - The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder, reports one that

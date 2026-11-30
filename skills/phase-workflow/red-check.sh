@@ -29,8 +29,10 @@ done
 [ -n "$BASE" ] && [ -n "$TEST_FILE" ] && [ -n "$TEST_PATH" ] && [ -n "$TEST" ] || usage
 # The copy goes inside the audit tree: a relative path with no `..`, and (checked below) no
 # symlink at the base on the way to it.
-case "$TEST_PATH" in /*|..|../*|*/..|*/../*) echo "--test-path must stay inside the repository: $TEST_PATH"; exit 64 ;; esac
-case "$PY" in /*) ;; *) PY="$PWD/$PY" ;; esac   # the test runs from the audit tree
+# It names the file itself: no trailing slash, no `.`, no newline.
+case "$TEST_PATH" in /*|.|./|..|../*|*/..|*/../*|*/|*"
+"*) echo "--test-path must name a file inside the repository: $TEST_PATH"; exit 64 ;; esac
+case "$PY" in /*) ;; */*) PY="$PWD/$PY" ;; esac   # a relative path, not a bare name on PATH: the test runs from the audit tree
 
 WT="$(mktemp -d)"
 cleanup_worktree() {
@@ -52,6 +54,7 @@ for c in "${parts[@]}"; do
   part="$part/$c"
   [ ! -L "$part" ] || { echo "--test-path passes through a symlink at the base: ${part#"$WT/audit/"}"; exit 1; }
 done
+[ ! -d "$WT/audit/$TEST_PATH" ] || { echo "--test-path names a folder at the base: $TEST_PATH"; exit 1; }
 mkdir -p -- "$WT/audit/$(dirname -- "$TEST_PATH")"
 cp -p -- "$TEST_FILE" "$WT/audit/$TEST_PATH"
 rc=0

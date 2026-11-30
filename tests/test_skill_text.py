@@ -892,8 +892,9 @@ class SkillDirTest(unittest.TestCase):
     INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:\\\n|[^\n`])*)')
 
     def test_no_skill_names_a_helper_from_the_plugin_root(self):
-        # Fails if a SKILL.md, script or module still builds a path from CLAUDE_PLUGIN_ROOT, which
-        # Codex and Antigravity do not set. name_check.py only recognises the form in other repos.
+        # Fails if a SKILL.md, script or module names CLAUDE_PLUGIN_ROOT at all, which Codex and
+        # Antigravity do not set: a spelling ban, so no helper can come to depend on it again.
+        # name_check.py only recognises the form in other repos.
         paths = [p for p in sorted(ROOT.glob("skills/**/*")) if p.suffix in (".md", ".sh", ".py")
                  and "tests" not in p.relative_to(ROOT).parts
                  and p.name != "name_check.py"]
@@ -951,10 +952,13 @@ class SkillDirTest(unittest.TestCase):
             header = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)", script.read_text(), re.M)
             # Every flag that takes a value, given last or followed by another flag, is a usage error.
             for flag in re.findall(r"--([a-z][\w-]*) [A-Z]", header.group(1)):
-                for argv in (["--" + flag], ["--" + flag, "--help"]):
+                # `--help --help`: a script that takes the first --help as the value would print
+                # its help at the second and exit 0, not stop at a missing required flag.
+                for argv in (["--" + flag], ["--" + flag, "--help", "--help"]):
                     try:
-                        r = subprocess.run(["bash", str(script), *argv], capture_output=True,
-                                           text=True, timeout=5, cwd=tempfile.gettempdir())
+                        with tempfile.TemporaryDirectory() as cwd:
+                            r = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                                               text=True, timeout=5, cwd=cwd)
                         if r.returncode != 64:
                             problems.append(f"{name} {' '.join(argv)}: exit {r.returncode}")
                     except subprocess.TimeoutExpired:

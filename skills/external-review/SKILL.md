@@ -7,7 +7,9 @@ description: Independent external review from OpenAI Codex and Google Gemini at 
 
 **`${SKILL_DIR}` is the folder holding this SKILL.md.** In every command below, replace the whole
 expression, `${SKILL_DIR}` or `${SKILL_DIR:?…}` with its braces, by that folder's absolute path
-before running it; it is not an environment variable any tool sets.
+before running it; it is not an environment variable any tool sets. Put a substituted value that holds `$`, a backtick, `"`, `\` or `'` in single quotes
+instead of the double quotes shown, writing each `'` inside it as `'\''`, so the shell passes
+it as written.
 A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill is
 `${SKILL_DIR}/../<skill>/<name>`.
 Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same
@@ -402,7 +404,7 @@ Keep the preamble's scope instruction too. Omit the exclusion flag when the revi
 
 ```bash
 bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \
-  "<scratchpad>/codex-root" --exclude <out-of-scope-path>
+  "<scratchpad>/codex-root" --exclude "<out-of-scope-path>"
 ```
 
 It prints the root on success: pass that path as `--root` to `probe.sh` and `codex-loop.sh`, which
@@ -482,7 +484,7 @@ On empty output or non-zero exit, run a tiny probe before reporting:
 
 ```bash
 # fence: failure-probe
-# The same slug and effort as the real run, and the root codex-root.sh printed.
+# The same slug and effort as the real run (a bare slug runs at high), and the root codex-root.sh printed.
 codex exec -C "<the root codex-root.sh printed>" --sandbox read-only --skip-git-repo-check -m "<slug>" \
   -c model_reasoning_effort="<effort>" \
   "Do not open .env, .env.*, *.pem, *.key, *.p12, *.pfx, credentials*, .netrc, .npmrc, .pypirc, id_rsa*, id_ed25519*, id_ecdsa*, or anything else shaped like a secret. List the three most obvious code-quality issues in this repository. Be brief."   # or the agy equivalent with inline text

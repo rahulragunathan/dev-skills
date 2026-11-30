@@ -1517,7 +1517,7 @@ SH
   mkdir -p tests "$TEST_TMP/env"
   printf 'def test_x():\n    assert "phase" == "base"\n' > tests/test_x.py
   git add tests && git commit -qm "phase test"
-  printf '#!/bin/sh\n{ pwd; git rev-parse HEAD; cat tests/test_x.py; } > "%s/ran"\nexit 1\n' "$TEST_TMP" > "$TEST_TMP/env/python"
+  printf '#!/bin/sh\n{ pwd -P; git rev-parse HEAD; cat tests/test_x.py; printf "%%s\\n" "$@"; } > "%s/ran"\nexit 1\n' "$TEST_TMP" > "$TEST_TMP/env/python"
   chmod +x "$TEST_TMP/env/python"
   run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
     --test tests/test_x.py --python "$TEST_TMP/env/python"
@@ -1525,6 +1525,7 @@ SH
   [ "$(sed -n 1p "$TEST_TMP/ran")" != "$(pwd -P)" ] || false
   [ "$(sed -n 2p "$TEST_TMP/ran")" = "$TASK_SHA" ] || false
   grep -qF 'assert "phase" == "base"' "$TEST_TMP/ran"
+  grep -qx 'tests/test_x.py' "$TEST_TMP/ran"   # the selector reached pytest
 }
 
 @test "red check: a --test-path that leaves the audit tree is refused before anything is written" {

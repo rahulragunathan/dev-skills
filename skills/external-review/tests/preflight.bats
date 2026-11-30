@@ -837,19 +837,46 @@ loop_fixture() {
   ! grep -qF 'the prompt text' "$TEST_TMP/argv"
 }
 
-@test "the loops refuse a rung that is not a model name, and an incomplete rung file" {
-  # Fails if a rung with a glob or a slash reaches a file name or a CLI, or a rung file missing
-  # one reviewer's line is read as an empty ladder.
-  printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/agy"; chmod +x "$BIN/agy"
-  loop_fixture 'codex \ngemini ../../victim\n'
-  run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 1 --chunk 1 --attempt 1
-  [ "$status" -eq 1 ] || false
-  [[ "$output" == *"not a model name"* ]] || false
-  loop_fixture 'codex m1:high\n'
-  run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 1 --chunk 1 --attempt 1
-  [ "$status" -eq 1 ] || false
-  [[ "$output" == *"incomplete"* ]] || false
+@test "the loops and the probe refuse a rung that is not a model name, and an incomplete rung file" {
+  # Fails if any of the three readers lets a rung with a glob, a slash or a leading dash reach a
+  # file name or a CLI, or reads a rung file missing a reviewer's line as an empty ladder.
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$TEST_TMP/er/"
+  printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$TEST_TMP/er/preflight.sh"
+  cd "$TEST_TMP"; touch m1   # a glob rung m* would expand to this name
+  for rungs in 'codex \ngemini ../../victim\n' 'codex m*\ngemini \n' 'codex -x:high\ngemini \n' 'codex m1:high\n'; do
+    loop_fixture "$rungs"
+    run bash "$TEST_TMP/er/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 1 --chunk 1 --attempt 1
+    [ "$status" -eq 1 ] || { echo "gemini-loop | $rungs: $status $output"; false; }
+    run bash "$TEST_TMP/er/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 \
+      --chunk 1 --attempt 1 --prompt-file "$SP/codex_prompt.txt"
+    [ "$status" -eq 1 ] || { echo "codex-loop | $rungs: $status $output"; false; }
+    run bash "$TEST_TMP/er/probe.sh" --scratchpad "$SP" --root "$TEST_TMP/root"
+    [ "$status" -eq 1 ] || { echo "probe | $rungs: $status $output"; false; }
+  done
   [ ! -e "$TEST_TMP/RAN" ]
+}
+
+@test "the Gemini loop reads the prompt for its own pass and chunk" {
+  # Fails if the loop reads another pass's or chunk's prompt file than the one it is asked for.
+  loop_fixture 'codex \ngemini g1-high\n'
+  printf 'PASS-ONE\n' > "$SP/gemini_prompt_p1_c1.txt"; printf 'PASS-TWO-CHUNK-TWO\n' > "$SP/gemini_prompt_p2_c2.txt"
+  printf '#!/bin/sh\nfor a; do case "$prev" in -p) printf "%%s" "$a" > "%s/sent";; esac; prev="$a"; done\necho "No findings."\n' "$TEST_TMP" > "$BIN/agy"
+  chmod +x "$BIN/agy"
+  run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 2 --chunk 2 --attempt 1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/sent")" = "PASS-TWO-CHUNK-TWO" ]
+}
+
+@test "a Codex attempt that stops early leaves no answer from an earlier run of it" {
+  # Fails if a rerun of the same Codex attempt that stops at the prompt check keeps the earlier
+  # answer and its state under this attempt's name.
+  loop_fixture 'codex m1:high\ngemini \n'
+  printf 'old answer\n' > "$SP/codex_phase_p1_c1_a1_m1_high.txt"; echo done > "$SP/codex_phase_p1_c1_a1_m1_high.state"
+  run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
+    --attempt 1 --prompt-file "$SP/no-such-prompt.txt"
+  [ "$status" -eq 1 ] || false
+  [ ! -e "$SP/codex_phase_p1_c1_a1_m1_high.txt" ] && [ ! -e "$SP/codex_phase_p1_c1_a1_m1_high.state" ]
 }
 
 @test "a Gemini attempt that stops early leaves no answer from an earlier run of it" {
@@ -870,8 +897,10 @@ loop_fixture() {
   [ "$status" -eq 64 ] || false
   [ ! -e "$TEST_TMP/new pad" ]
   printf '#!/bin/sh\nexit 1\n' > "$BIN/agy"; chmod +x "$BIN/agy"
-  run bash "$BATS_TEST_DIRNAME/../discovery.sh" --scratchpad "$TEST_TMP/new pad" --codex-cache "$TEST_TMP/none.json"
-  [ "$(stat -f %Lp "$TEST_TMP/new pad")" = 700 ] || false
+  run bash -c 'umask 022; exec bash "$0" --scratchpad "$1" --codex-cache "$2"' \
+    "$BATS_TEST_DIRNAME/../discovery.sh" "$TEST_TMP/new pad" "$TEST_TMP/none.json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(python3 -I -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$TEST_TMP/new pad")" = 0o700 ] || false
   run env -i PATH=/usr/bin:/bin bash "$BATS_TEST_DIRNAME/../discovery.sh" --help
   [ "$status" -eq 0 ] || false
 }
