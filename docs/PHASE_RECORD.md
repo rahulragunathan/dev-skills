@@ -19,7 +19,7 @@ appended. When no phase is in flight the body is the single line `No phase in fl
 | Branched from | `origin/main` at `7960ee6` |
 | Started | 2026-11-29 |
 | `PR` | 24 |
-| Release | 2.6.0 |
+| Release | v2.6.0 |
 
 Companion repository in this phase, with its own record: `rahulragunathan/drawio`, on
 `feature/pre-setup`. This one merges first.
