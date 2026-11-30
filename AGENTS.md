@@ -28,7 +28,7 @@ people get wrong are in scope.
 **Run the smoke matrix in all three tools on the PR's final head.** The unit suites cannot show
 that an installed plugin runs in another tool, so `tests/smoke-matrix.sh` has one agent session
 follow the skills in each. Codex and Antigravity install the pushed branch; Claude Code loads a
-read-only snapshot of the checkout, which must be clean and at that branch's tip, so all three
+disposable snapshot of the checkout, which must be clean and at that branch's tip, so all three
 test one commit:
 
 ```bash
