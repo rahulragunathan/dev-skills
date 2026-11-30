@@ -17,6 +17,7 @@
 # Exit 0 on completion; exit 1 on refusal or failure.
 
 set -uo pipefail
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
 CHECK_ONLY=0
 CONFIRMED_ON_REMOTE=0

@@ -16,6 +16,8 @@ ALLOWED = {
     "CHANGELOG.md",
     # The phase record holds the repository identity the merge cycle reads back.
     "docs/PHASE_RECORD.md",
+    # The smoke matrix installs the plugin by name, as a user would.
+    "tests/smoke-matrix.sh",
 }
 
 

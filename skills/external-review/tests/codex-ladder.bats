@@ -4,6 +4,7 @@
 # Every test names the condition that turns it red.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   local here; here="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   export LADDER="$(dirname "$here")/codex-ladder.py"

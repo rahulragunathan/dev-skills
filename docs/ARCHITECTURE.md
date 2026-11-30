@@ -6,15 +6,20 @@ already shipped is in [CHANGELOG.md](../CHANGELOG.md).
 ## What this is
 
 A plugin of four agent skills. Each exposes a `SKILL.md` that the agent reads and follows.
-Shell helpers implement review capture, reviewer preflight, mutation restoration and release
-checks. Python helpers rank the reviewer models, handle reviewer deadlines, read the phase
+Shell helpers implement review capture, reviewer discovery, preflight and invocation, mutation
+restoration, release checks, and each step of the phase gate and merge cycle. Python helpers rank the reviewer models, handle reviewer deadlines, read the phase
 record, scan dependencies with `osv-scanner`, set up and edit roadmap files, check the names docs
 mention, and run the design-review test tooling.
 `docs/build_architecture.py` generates the module diagram.
 
 There is no application entry point. A module here is a skill directory, with an invocation as
-its interface. Verification covers both executable behavior and agreement between the
-instructions and the commands they tell a reader to run.
+its interface. A `SKILL.md` names each helper as `${SKILL_DIR}/<name>`, which the agent replaces
+with the folder holding that `SKILL.md`; a helper finds its siblings from its own path. No tool
+sets a variable for this, so the same text runs in Claude Code, Codex and Antigravity. A helper
+takes its inputs as arguments, flags in the step scripts, and reads no shell variable an earlier
+command set. What does cross commands is in files: the phase record in the repository, and the
+review scratchpad's rung file, prompts and answers. Verification covers both executable
+behavior and agreement between the instructions and the commands they tell a reader to run.
 
 ![Module map](architecture.png)
 
@@ -29,7 +34,7 @@ what sits at the bottom changes when someone else ships a new CLI.
 
 | Unit | Responsibility | Interface | Depends on |
 | --- | --- | --- | --- |
-| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py` | `design-review`, `project-docs`, `external-review`, `gh`, `osv-scanner` |
+| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py`, and one script per step from the first push to the merge cycle, `codex-review.sh` among them | `design-review`, `project-docs`, `external-review`, `gh`, `osv-scanner`, `codex` |
 | `project-docs` | Keep a project's docs by tense, its roadmap files on request, and the name check | the `project-docs` skill; `roadmap.py`, `name_check.py` | `git` |
 | `design-review` | Decide structure at plan time and re-check it at phase end | the `design-review` skill, `plan` or `phase` mode | `drawio:create-diagram` |
 | `external-review` | Get a review from other models of a plan, a phase diff or the repo | the `external-review` skill, `plan`, `phase` or `repo` mode | `project-docs`, `codex`, `agy` |
@@ -38,7 +43,7 @@ what sits at the bottom changes when someone else ships a new CLI.
 also `phase-workflow`, which names the reviewer pair in its skip rules — that second edit is the
 coupling to remove if this expectation is to hold.
 
-**Shared state:** none inside the plugin. The skills write to the repository they run in and
+**Shared state:** external-review's rung file, which discovery writes and the review loops, the probe and phase-workflow's Codex correctness pass read, in the review scratchpad. Otherwise the skills write to the repository they run in and
 to temporary directories. The one exception is the docs pass, which also updates docs about the
 project kept in the folder that holds the repository; the hand-off names each such edit, since
 the phase diff cannot show it.
@@ -75,11 +80,11 @@ The suites run against scratch repositories and temporary directories:
 
 | Skill | Executable checks |
 | --- | --- |
-| `external-review` | bundle capture, pruned export, documented Codex invocation, preflight, both model ladders |
-| `phase-workflow` | mutation restoration, release checks, documented release, gate and cleanup commands, phase-record parsing, dependency scan against recorded `osv-scanner` answers, bats assertion enumeration |
+| `external-review` | bundle capture, pruned export, discovery's rung file, both review loops, preflight, both model ladders |
+| `phase-workflow` | mutation restoration, release checks, the step scripts (gate, release tag, merge, prune, record checks, red check, Codex review), phase-record parsing, dependency scan against recorded `osv-scanner` answers, bats assertion enumeration |
 | `project-docs` | roadmap set-up, edits, rating scales and reference verification; the name check |
 | `design-review` | transcript handling, fixture evaluation, Results writer, rollup tooling |
-| repo | the plugin name appears only in the manifests, README, CHANGELOG and phase record; nothing names the roadmap machinery's old paths; the release test runs when its file runs directly; skill text holds no argument placeholders or zsh traps, and every fence a suite runs is marked |
+| repo | the plugin name appears only in the manifests, README, CHANGELOG, phase record and smoke matrix; every script a SKILL.md calls exists, takes the flags it is given and runs from a copy of the plugin at a path with a space, with no `CLAUDE_PLUGIN_ROOT`; nothing names the roadmap machinery's old paths; the release test runs when its file runs directly; skill text holds no argument placeholders or zsh traps, and every fence a suite runs is marked |
 
 Run them with:
 
@@ -89,6 +94,9 @@ python3 -m unittest discover tests
 ```
 
 All tests must pass; none is intentionally left red.
+
+`tests/smoke-matrix.sh` is not part of the suites: it installs the plugin in Claude Code, Codex or
+Antigravity and runs a model session, so it runs before a PR is marked ready (AGENTS.md).
 
 The skills themselves are prose, so they are tested by running scenarios against a fresh
 agent: `design-review/tests/` holds seven, each with failure conditions written to judge the

@@ -5,6 +5,7 @@
 # repository, because the check reads only tracked files.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   export REPO="$TEST_TMP/repo"
   mkdir -p "$REPO"
@@ -502,6 +503,16 @@ print([n for n in ("home/id_ecdsa", "home/id_ecdsa.pub", ".pypirc") if not m.cre
   [[ "$output" == *"missing command skills/gone.py"* ]]
 }
 
+@test "an interpreter option that takes a value is not read as the script" {
+  # Fails if `python3 -W error skills/gone.py` treats `error` as the script, so the missing
+  # script after an option's value goes unreported.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `python3 -W error skills/gone.py`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"missing command skills/gone.py"* ]]
+}
+
 # --- KI-68: an unreadable folder -----------------------------------------------
 
 @test "a doc under a folder without search permission is reported, and the rest still checked" {
@@ -652,4 +663,59 @@ PY
   check
   [ "$status" -eq 0 ] || false
   [ -z "$output" ] || false
+}
+
+@test "a SKILL_DIR path is checked from the doc's own folder" {
+  # Fails if "${SKILL_DIR}/..." is skipped, or read from the root instead of the folder holding
+  # the doc, which is what the skills tell an agent it means.
+  put skills/a/run.sh 'echo'
+  put skills/b/tool.py 'pass'
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR:?set it}/run.sh" x`, `bash "${SKILL_DIR}/gone.sh" y` and `python3 -I "${SKILL_DIR}/../b/tool.py"` and `python3 -I "${SKILL_DIR}/../b/lost.py"`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"missing command skills/a/gone.sh"* ]] || false
+  [[ "$output" == *"missing command skills/b/lost.py"* ]] || false
+  [[ "$output" != *"run.sh"* ]] || false
+  [[ "$output" != *"tool.py"* ]]
+}
+
+@test "a SKILL_DIR path that leaves the repository is reported" {
+  # Fails if "${SKILL_DIR}/../../.." reaches outside the repository and passes unchecked.
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR}/../../../outside.sh" x`.'
+  check
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"outside.sh"* ]]
+}
+
+@test "an interpreter's mode switches, -o values and -- are read as the interpreter reads them" {
+  # Fails if `python3 -m pkg.mod` looks for a file named by the module, `bash -o pipefail x.sh`
+  # takes pipefail as the script, `bash -- x.sh` misses x.sh, or an option with no script after it
+  # has its value read as the script.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `python3 -m sample.py`, `bash -o pipefail skills/gone.sh`, `bash -- skills/gone2.sh` and `node -r skills/preload.js`.'
+  check
+  [[ "$output" == *"missing command skills/gone.sh"* ]] || false
+  [[ "$output" == *"missing command skills/gone2.sh"* ]] || false
+  [[ "$output" != *"sample.py"* ]] || false
+  [[ "$output" != *"preload.js"* ]] || false
+}
+
+@test "a SKILL_DIR path to a file that exists outside the repository is still reported" {
+  # Fails if a path that leaves the repository is accepted because a file happens to exist there.
+  put skills/a/SKILL.md 'Run `bash "${SKILL_DIR}/../../../outside.sh"`.'
+  printf 'x\n' > "$REPO/../outside.sh"
+  check
+  rm -f "$REPO/../outside.sh"
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"outside.sh"* ]]
+}
+
+@test "a shell's -e is errexit, and the word after -- is the script even with a leading dash" {
+  # Fails if `bash -e x.sh` is read as a command string, so x.sh goes unchecked, or the operand
+  # after `--` is skipped because it starts with `-`.
+  put skills/real.py 'x = 1'
+  put doc.md 'Run `bash -e skills/gone3.sh` and `python3 -W error skills/gone4.py`.'
+  check
+  [[ "$output" == *"missing command skills/gone3.sh"* ]] || false
+  [[ "$output" == *"missing command skills/gone4.py"* ]] || false
 }

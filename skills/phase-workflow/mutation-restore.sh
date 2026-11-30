@@ -15,6 +15,7 @@
 # Exit 1  refused, or the test did not fail, or restoration failed
 
 set -uo pipefail
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
 SHA="${1:?usage: mutation-restore.sh <task-sha> <file> <sed-expr> <test-cmd...>}"
 FILE="${2:?missing file}"

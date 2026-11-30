@@ -11,6 +11,7 @@
 load helpers/setup
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   setup_capture_env
   export ROOT="$TEST_TMP/root"
   export CODEX_ROOT="$BATS_TEST_DIRNAME/../codex-root.sh"
@@ -21,19 +22,21 @@ setup() {
   git add -A && git commit -qm base
 }
 
-# Build a runnable copy of the documented Codex invocation loop, with the
-# ladder stubbed to emit $1. Both invocation tests need this; the copies
-# differed only in the stub's output.
-write_invoke_script() {   # $1 = ladder output, $2 = destination, $3 = optional codex() body
-  python3 - "$CODEX_ROOT" "$2" "$TEST_TMP" "$1" "${3:-}" <<'INVOKE_PY'
-import pathlib,sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
-block=fence(pathlib.Path(sys.argv[1]).with_name('SKILL.md'), 'codex-loop')
-body=sys.argv[5] or 'printf "%s\\n" "$@" > "$ARGS"; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
-prelude=('CODEX_RUNGS="' + sys.argv[4] + '"\n'
-         'codex() { ' + body + ' }\n')
-pathlib.Path(sys.argv[2]).write_text(prelude+block.replace('<scratchpad>',sys.argv[3]).replace('<repo-root>','SOURCE-REPO'))
-INVOKE_PY
+# write_invoke_script <rungs> <destination> [codex body]: a script that runs codex-loop.sh, copied
+# beside a preflight.sh under $TEST_TMP/plugin (fake_confirmation replaces the default one), with
+# a rung file and a fake codex on PATH whose body sees codex's arguments as $1.. (the model is $8).
+write_invoke_script() {
+  local er="$TEST_TMP/plugin/skills/external-review"
+  mkdir -p "$er" "$TEST_TMP/cbin"
+  cp "$(dirname "$CODEX_ROOT")/codex-loop.sh" "$er/"
+  [ -f "$er/preflight.sh" ] || printf '#!/bin/bash\nexit 1\n' > "$er/preflight.sh"
+  printf 'codex %s\ngemini \n' "$1" > "$TEST_TMP/rungs"
+  printf 'prompt\n' > "$TEST_TMP/prompt.txt"
+  local body='printf "%s\n" "$@" > "$ARGS"; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
+  [ -z "${3:-}" ] || body="$3"
+  printf '#!/usr/bin/env bash\nf() { %s }\nf "$@"\n' "$body" > "$TEST_TMP/cbin/codex"; chmod +x "$TEST_TMP/cbin/codex"
+  printf 'PATH="%s:$PATH" bash "%s/codex-loop.sh" --scratchpad "%s" --root "%s" --mode phase --pass 1 --chunk 1 --attempt 1 --prompt-file "%s/prompt.txt"\n' \
+    "$TEST_TMP/cbin" "$er" "$TEST_TMP" "$ROOT" "$TEST_TMP" > "$2"
 }
 
 
@@ -208,16 +211,18 @@ PY
 # well as the ranking that tests/codex-ladder.bats pins.
 # ---------------------------------------------------------------------------
 
-ladder_fn() {
-  python3 - "$(dirname "$CAPTURE")/SKILL.md" <<'PY'
-import pathlib,re,sys
-blocks=re.findall(r'```bash\n(.*?)```',pathlib.Path(sys.argv[1]).read_text(),re.S)
-print(next(b for b in blocks if 'codex_ladder()' in b))
-PY
+# codex_rungs <discovery flags...>: run discovery.sh on $TEST_TMP/home's cache, with agy faked
+# out (it lists nothing), and print the rung file's codex line without its label.
+codex_rungs() {
+  mkdir -p "$TEST_TMP/abin"
+  printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/abin/agy"; chmod +x "$TEST_TMP/abin/agy"
+  HOME="$TEST_TMP/home" PATH="$TEST_TMP/abin:$PATH" bash "$(dirname "$CAPTURE")/discovery.sh" \
+    --scratchpad "$TEST_TMP/sp" "$@" >/dev/null || return
+  sed -n 's/^codex //p' "$TEST_TMP/sp/rungs"
 }
 
-# Fails if the documented codex_ladder ranks by the cache's priority, OpenAI's
-# default pick, instead of calling codex-ladder.py, or if a rung omits its effort.
+# Fails if discovery ranks by the cache's priority, OpenAI's default pick, instead of calling
+# codex-ladder.py, or if a rung omits its effort.
 @test "the documented ladder ranks family over the cache's priority" {
   mkdir -p "$TEST_TMP/home/.codex"
   cat > "$TEST_TMP/home/.codex/models_cache.json" <<'JSON'
@@ -227,7 +232,7 @@ PY
  {"slug":"gpt-6-astra","visibility":"list","priority":2,"default_reasoning_level":"low",
   "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"max"}]}]}
 JSON
-  CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "$CAPTURE")/../.." && pwd)" run bash -c "$(ladder_fn); HOME='$TEST_TMP/home' codex_ladder --strongest"
+  run codex_rungs --codex-strongest
   [ "$status" -eq 0 ] || false
   [ "$output" = "gpt-6-astra:high gpt-6-sol:high" ]
 }
@@ -240,7 +245,7 @@ JSON
 {"models":[{"slug":"gpt-6-sol","visibility":"list","priority":1,"default_reasoning_level":"low",
  "supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"}]}]}
 JSON
-  CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "$CAPTURE")/../.." && pwd)" run bash -c "$(ladder_fn); HOME='$TEST_TMP/home' codex_ladder"
+  run codex_rungs
   [ "$status" -eq 0 ] || false
   [ -z "$output" ]
 }
@@ -282,7 +287,7 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then echo "ERROR: The '"'"'first'"'"' model is not supported when using Codex with a ChatGPT account." >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
@@ -301,7 +306,7 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then echo "ERROR: The first model is not supported when using Codex with a ChatGPT account." >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash -e "$TEST_TMP/invoke.sh"
+  run bash -e "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
@@ -320,14 +325,12 @@ PY
   write_invoke_script 'first:high second:high' "$TEST_TMP/invoke.sh" \
     'echo "${8}" >> "$TEST_TMP/models"; if [ "${8}" = first ]; then { echo "ERROR: The '"'"'first'"'"' model is not supported when using Codex with a ChatGPT account."; for i in 1 2 3 4 5 6; do echo "shutdown $i"; done; } >&2; return 1; fi; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   fake_confirmation UNAVAILABLE   # the probe confirms the refusal
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
   [ "$(tr '\n' ' ' < "$TEST_TMP/models")" = "first second " ]
 }
 
-# --- the loop under each shell (KI-74) --------------------------------------
-# The Bash tool runs the user's login shell, often zsh, and zsh does not split
-# an unquoted variable into words: the loop would run once, with all three rung
-# names as one model.
+# --- the loop walks each rung (KI-74) ----------------------------------------
+# codex-loop.sh runs under bash, which splits the rung line into one model per word.
 
 # fake_confirmation <status>: a preflight.sh under $TEST_TMP/plugin that answers
 # every Codex probe with <status>, as preflight's own row, and logs its arguments.
@@ -357,19 +360,13 @@ SH
   chmod +x "$TEST_TMP/fake-codex"
   fake_confirmation UNAVAILABLE
   write_invoke_script 'm1:high m2:high m3:high' "$TEST_TMP/invoke.sh" '"$TEST_TMP/fake-codex" "$@";'
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run "$@" "$TEST_TMP/invoke.sh"
+  run "$@" "$TEST_TMP/invoke.sh"
   [ "$(cat "$TEST_TMP/models")" = "$(printf 'm1\nm2\nm3')" ]
 }
 
 @test "bash: the documented Codex loop tries each rung in turn" {
   # Fails if the loop does not walk the rungs one model at a time under bash.
   codex_rungs_in bash
-}
-
-@test "zsh: the documented Codex loop tries each rung in turn" {
-  # Fails if zsh reads the rung list as one word and the loop runs once.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  codex_rungs_in zsh -f
 }
 
 # --- KI-63: a quoted refusal is confirmed before the loop downshifts ---------
@@ -387,7 +384,7 @@ SH
   chmod +x "$TEST_TMP/fake-codex"
   fake_confirmation "$1"
   write_invoke_script 'm1:high m2:high' "$TEST_TMP/invoke.sh" '"$TEST_TMP/fake-codex" "$@";'
-  CLAUDE_PLUGIN_ROOT="$TEST_TMP/plugin" run bash "$TEST_TMP/invoke.sh"
+  run bash "$TEST_TMP/invoke.sh"
 }
 
 @test "a quoted refusal does not downshift when the probe answers" {

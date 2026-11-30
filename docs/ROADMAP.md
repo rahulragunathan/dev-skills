@@ -23,14 +23,13 @@ prepared, or `[Unreleased]` where none is. An
 item dropped rather than built moves to "Decisions taken and not taken". IDs are never
 reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-11-29 (roadmap reset after a fresh review)
+**Last Updated**: 2026-11-30 (pre-setup batch)
 
 ## Status
 
-The four skills are in daily use. Next is a pre-setup batch: KI-150, KI-164 and ENH-48, so the
-skills run from Codex and Antigravity, installed as plugins there too. Then Codex and Antigravity
-setup, with ENH-47. Then the design-review stage, which owns KI-151 and is given the most time.
-The rest is grouped edge cases.
+The four skills are in daily use, in Claude Code, Codex and Antigravity. Next is Codex and
+Antigravity setup, with ENH-47. Then the design-review stage, which owns KI-151 and is given the
+most time. The rest is grouped edge cases.
 
 ## Known Issues
 
@@ -39,13 +38,15 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
-| [KI-150](KNOWN_ISSUES.md#ki-150) | Helper commands need CLAUDE_PLUGIN_ROOT, which a Codex install does not set | Almost Always | High |
-| [KI-164](KNOWN_ISSUES.md#ki-164) | Phase end requires review commands only Claude Code has | Almost Always | High |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-152](KNOWN_ISSUES.md#ki-152) | Edge cases in capture.sh and codex-root.sh | Rare | High |
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |
 | [KI-154](KNOWN_ISSUES.md#ki-154) | The dependency scan can report coverage it does not have | Rare | High |
 | [KI-155](KNOWN_ISSUES.md#ki-155) | The roadmap check and the name check misparse some Markdown | Rare | High |
+| [KI-165](KNOWN_ISSUES.md#ki-165) | The gate marks the PR ready before its review record is published | Rare | High |
+| [KI-168](KNOWN_ISSUES.md#ki-168) | Edge cases in the smoke matrix | Rare | High |
+| [KI-166](KNOWN_ISSUES.md#ki-166) | A review with one eligible reviewer still probes the other | Likely | Medium |
+| [KI-167](KNOWN_ISSUES.md#ki-167) | The documented-call tests skip Python helpers and stop at --help | Likely | Medium |
 | [KI-159](KNOWN_ISSUES.md#ki-159) | Edge cases in the review loops, preflight and progress.sh | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
@@ -62,7 +63,6 @@ Highest priority first. Priority definitions and full detail in [ENHANCEMENTS.md
 | [ENH-45](ENHANCEMENTS.md#enh-45) | Check the release version against the default branch | Medium | ~2 hours |
 | [ENH-46](ENHANCEMENTS.md#enh-46) | Compare Astra, Sol, Neon and Carbon as external reviewers | Medium | ~1 day |
 | [ENH-47](ENHANCEMENTS.md#enh-47) | Let Claude be the external reviewer when Codex or Gemini runs the workflow | Medium | ~1 day |
-| [ENH-48](ENHANCEMENTS.md#enh-48) | Move long shell blocks out of the skills into scripts | Medium | ~2 days |
 
 ## Open Questions
 

@@ -5,6 +5,7 @@
 # python, and heredoc content must never be inventoried as test code.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   FIX="$BATS_TEST_DIRNAME/fixtures"
   SCRIPT="$BATS_TEST_DIRNAME/../bats_assertions.py"
 }

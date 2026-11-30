@@ -8,7 +8,10 @@
 # refused.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
+  # The skill's documented blocks name its helpers from ${SKILL_DIR}, the folder holding SKILL.md.
+  export SKILL_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
   export REPO="$TEST_TMP/repo"
   export FORK="$TEST_TMP/fork.git"
   mkdir -p "$REPO"
@@ -30,8 +33,22 @@ setup() {
   export PUSH_URL="$(git remote get-url --push origin)"
 }
 
-# Extract one executable fence from SKILL.md by its `# fence: <name>` marker.
+# Extract one executable fence from SKILL.md by its `# fence: <name>` marker. A step that is now a
+# script beside SKILL.md gets a wrapper instead, which passes each of the script's flags whose
+# variable (--phase-branch from PHASE_BRANCH) is set when the wrapper runs.
 extract_fence() {   # $1 = marker name, $2 = destination, $3 = SKILL.md path
+  local script; script="$(cd "$(dirname "$3")" && pwd -P)/$1.sh"
+  if [ -f "$script" ]; then
+    cat > "$2" <<SH
+args=()
+for f in \$(grep -oE -- '^    --[a-z-]+\)' "$script" | tr -d ' )' | sed 's/^--//'); do
+  v="\$(printf '%s' "\$f" | tr 'a-z-' 'A-Z_')"
+  [ -z "\${!v:-}" ] || args+=("--\$f" "\${!v}")
+done
+bash "$script" "\${args[@]}"
+SH
+    return
+  fi
   python3 "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/tests/fence.py" "$3" "$1" > "$2"
 }
 
@@ -316,7 +333,7 @@ EOF
 }
 
 prepare_documented_release() {
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   export APPROVED_SHA="$TASK_SHA" ORIGIN_URL="$FETCH_URL" ORIGIN_PUSH_URL="$PUSH_URL"
   export PR=1 REPO_ID=fixture/repo TAG=v2.0.0
   git commit -q --allow-empty -m merge
@@ -328,7 +345,7 @@ prepare_documented_release() {
 case "$*" in *mergeCommit*) echo "$MERGE_SHA" ;; *) echo "$APPROVED_SHA" ;; esac
 SH
   chmod +x "$TEST_TMP/bin/gh"
-  extract_fence release-tag "$TEST_TMP/release.sh" "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/SKILL.md"
+  extract_fence release-tag "$TEST_TMP/release.sh" "$PLUGIN_CHECKOUT/skills/phase-workflow/SKILL.md"
 }
 
 @test "documented release: publishes the merge commit rather than the approved PR head" {
@@ -544,7 +561,7 @@ first_push() {
   sed -i.bak '1i\
 PHASE_BRANCH=feature/x DEFAULT_BRANCH=main
 ' "$TEST_TMP/push.sh"
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   git push -q origin main && git fetch -q origin
 }
 
@@ -584,7 +601,7 @@ write_record() {
 # after_review: the documented post-review check, with REVIEWED bound to $1.
 after_review() {
   extract_fence after-review "$TEST_TMP/after.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
-  sed -i.bak "s|^\( *\)REVIEWED=.*|\1REVIEWED=$1|" "$TEST_TMP/after.sh"
+  printf 'REVIEWED=%s\n%s\n' "$1" "$(cat "$TEST_TMP/after.sh")" > "$TEST_TMP/after.sh"
 }
 
 @test "after review: a changed file outside the bookkeeping set is named before any content is shown" {
@@ -725,25 +742,6 @@ commit_block() {
   [[ "$output" == *"CHANGED AFTER REVIEW"*"helper.py"* ]]
 }
 
-@test "after review under zsh: a document fix passes, and a reverted outside change stops it" {
-  # Fails if zsh loses a filename when the fence combines the two listings.
-  command -v zsh >/dev/null || skip "zsh not installed"
-  printf '## [1.0.0]\n\n- old claim\n' > CHANGELOG.md
-  git add CHANGELOG.md && git commit -qm changelog
-  reviewed="$(git rev-parse HEAD)"
-  printf '## [1.0.0]\n\n- corrected claim\n' > CHANGELOG.md
-  git commit -qam "Document fix for F-07: the claim"
-  after_review "$reviewed"
-  run zsh -f "$TEST_TMP/after.sh"
-  [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [[ "$(commit_block F-07)" == *"+- corrected claim"* ]] || { echo "$output"; false; }
-  printf 'x = 1\n' > helper.py && git add helper.py && git commit -qm "add helper"
-  git rm -q helper.py && git commit -qm "revert helper"
-  run zsh -f "$TEST_TMP/after.sh"
-  [ "$status" -eq 1 ] || { echo "$output"; false; }
-  [[ "$output" == *"helper.py"* ]]
-}
-
 @test "origin check: accepts a bare user over each ssh spelling" {
   # Fails if git+ssh:// or ssh+git:// with a plain user name is taken for a credential.
   for url in "git+ssh://git@example.invalid/r.git" "ssh+git://git@example.invalid/r.git" "ssh://git@example.invalid:22/r.git"; do
@@ -757,11 +755,9 @@ commit_block() {
 # record_check <pr>: the documented phase-record check, for PR <pr>.
 record_check() {
   extract_fence record-check "$TEST_TMP/record.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  sed -i.bak -e "s|^\\( *\\)PR=.*|\\1PR=$1|" -e "s|^\\( *\\)REPO=.*|\\1REPO=${2:-fixture/repo}|" "$TEST_TMP/record.sh"
-  grep -q "^ *PR=$1\$" "$TEST_TMP/record.sh" && grep -q "^ *REPO=" "$TEST_TMP/record.sh" || false
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # The post-review check's head; the record is read at it, not at a later HEAD.
-  printf 'INSPECTED="$(git rev-parse HEAD)"\n%s\n' "$(cat "$TEST_TMP/record.sh")" > "$TEST_TMP/record.sh"
+  printf 'PR=%s\nREPO=%s\nINSPECTED="$(git rev-parse HEAD)"\n%s\n' "$1" "${2:-fixture/repo}" "$(cat "$TEST_TMP/record.sh")" > "$TEST_TMP/record.sh"
 }
 
 @test "phase record: another repository's PR cannot pair with this release" {
@@ -837,21 +833,9 @@ release_resumes_in() {
   release_resumes_in annotated bash
 }
 
-@test "zsh: the release fence accepts an annotated remote tag at the merge commit" {
-  # Fails if the peeled-commit parser reads differently under zsh.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  release_resumes_in annotated zsh -f
-}
-
 @test "bash: the release fence accepts a lightweight remote tag at the merge commit" {
   # Fails if a tag with no peeled line is not read from its direct line.
   release_resumes_in lightweight bash
-}
-
-@test "zsh: the release fence accepts a lightweight remote tag at the merge commit" {
-  # Fails if the direct-line fallback reads differently under zsh.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  release_resumes_in lightweight zsh -f
 }
 
 # prune_in <shell...>: one gone branch already merged, one still tracking; only
@@ -876,12 +860,6 @@ prune_in() {
 @test "bash: prune removes only the branch whose upstream is gone" {
   # Fails if the branch and track fields are misread, so the wrong branch goes.
   prune_in bash
-}
-
-@test "zsh: prune removes only the branch whose upstream is gone" {
-  # Fails if the field reading differs under zsh.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  prune_in zsh -f
 }
 
 @test "prune skips the checked-out branch when a tag shares its name" {
@@ -987,8 +965,7 @@ publish_record() {
   chmod +x "$TEST_TMP/bin/gh"
   export FAKE_PR_HEAD="$1"
   printf 'record\n' > "$TEST_TMP/record.md"
-  sed -i.bak "s|<review record file>|$TEST_TMP/record.md|" "$TEST_TMP/publish.sh"
-  printf 'PR=9 REPO=fixture/repo GATE_SHA=%s\n%s\n' "$1" "$(cat "$TEST_TMP/publish.sh")" > "$TEST_TMP/publish.sh"
+  printf 'PR=9 REPO=fixture/repo GATE_SHA=%s RECORD_FILE=%s\n%s\n' "$1" "$TEST_TMP/record.md" "$(cat "$TEST_TMP/publish.sh")" > "$TEST_TMP/publish.sh"
 }
 
 @test "the review record reaches the PR only at the gate's verified head" {
@@ -1117,7 +1094,7 @@ origin_refused() {
   inspected="$(git rev-parse HEAD)"
   git commit -q --allow-empty -m later
   extract_fence gate "$TEST_TMP/gate.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
-  printf 'PHASE_BRANCH=main INSPECTED=%s\n%s\n' "$inspected" "$(cat "$TEST_TMP/gate.sh")" > "$TEST_TMP/gate.sh"
+  printf 'PHASE_BRANCH=main INSPECTED=%s ORIGIN_URL=x ORIGIN_PUSH_URL=x REPO=x DEFAULT_BRANCH=main PR=1\n%s\n' "$inspected" "$(cat "$TEST_TMP/gate.sh")" > "$TEST_TMP/gate.sh"
   run bash "$TEST_TMP/gate.sh"
   [ "$status" -ne 0 ] || false
   [[ "$output" == *"HEAD MOVED SINCE THE POST-REVIEW CHECK"* ]]
@@ -1294,16 +1271,6 @@ SH
   [[ "$output" == *"PR HEAD MOVED WHILE THE RECORD WAS PUBLISHED"* ]]
 }
 
-@test "zsh: publish-record sends its body on stdin" {
-  # Fails if the step's pipe into gh pr edit does not carry the body under zsh.
-  command -v zsh >/dev/null || skip "zsh is not installed"
-  publish_record "$(git rev-parse HEAD)"
-  publish_fake
-  PATH="$TEST_TMP/bin:$PATH" MOVE= NOVIEW= run zsh -f "$TEST_TMP/publish.sh"
-  [ "$status" -eq 0 ] || false
-  grep -q "Review record for $(git rev-parse HEAD)" "$TEST_TMP/published"
-}
-
 @test "a PR head that cannot be read after publishing is reported as unverified, not as moved" {
   # Fails if a failed gh pr view after the edit is reported as a confirmed push (pass 4, Codex 9).
   publish_record "$(git rev-parse HEAD)"
@@ -1461,7 +1428,7 @@ SH
   # Fails if the record merges to the default branch still naming the phase (KI-157), or the
   # reset loses the values §4 reads from the approved head's parent. Without the fence step,
   # reset.sh is empty, so the record is never reset.
-  export CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   extract_fence record-reset "$TEST_TMP/reset.sh" "$(dirname "$PUBLISH")/SKILL.md" 2>/dev/null \
     || : > "$TEST_TMP/reset.sh"
   export PHASE_BRANCH=feature/phase
@@ -1475,6 +1442,104 @@ SH
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(git show HEAD:docs/PHASE_RECORD.md | tail -n 1)" = "No phase in flight." ]
   [ "$(git rev-parse HEAD^)" = "$filled" ]
-  [ "$(git show HEAD^:docs/PHASE_RECORD.md | python3 -I "$CLAUDE_PLUGIN_ROOT/skills/phase-workflow/phase-record.py" get MERGE_METHOD)" = squash ]
+  [ "$(git show HEAD^:docs/PHASE_RECORD.md | python3 -I "$PLUGIN_CHECKOUT/skills/phase-workflow/phase-record.py" get MERGE_METHOD)" = squash ]
   [ "$(git ls-remote origin "refs/heads/$PHASE_BRANCH" | cut -f1)" = "$(git rev-parse HEAD)" ]
+}
+
+@test "merge: an unknown merge method stops before anything reaches GitHub" {
+  # Fails if merge.sh calls gh with a method the phase did not record.
+  mkdir -p "$TEST_TMP/bin"; printf '#!/bin/sh\ntouch "%s/GH-RAN"\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/merge.sh" --merge-method fast-forward --approved-sha "$TASK_SHA" \
+    --pr 1 --repo fixture/repo --phase-branch feature/x --default-branch main
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"MERGE METHOD UNKNOWN"* ]] || false
+  [ ! -e "$TEST_TMP/GH-RAN" ]
+}
+
+@test "merge: a PR head other than the approved one stops before the merge" {
+  # Fails if merge.sh merges when the PR moved after sign-off.
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/bin/sh\ncase "$*" in *"pr merge"*) touch "%s/MERGED" ;; *headRefOid*) echo 0000000000000000000000000000000000000000 ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"
+  PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/merge.sh" --merge-method squash --approved-sha "$TASK_SHA" \
+    --pr 1 --repo fixture/repo --phase-branch feature/x --default-branch main
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"SIGN-OFF INVALID"* ]] || false
+  [ ! -e "$TEST_TMP/MERGED" ]
+}
+
+@test "red check: only pytest's assertion exit counts as red" {
+  # Fails if red-check.sh certifies a collection or usage error (pytest exit 2) as a red.
+  mkdir -p .venv/bin tests
+  printf 'def test_x():\n    assert False\n' > tests/test_x.py
+  printf '#!/bin/sh\nexit 2\n' > .venv/bin/python; chmod +x .venv/bin/python
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py --test tests/test_x.py
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"NOT AN ASSERTION RED"* ]] || false
+  printf '#!/bin/sh\nexit 1\n' > .venv/bin/python
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py --test tests/test_x.py
+  [ "$status" -eq 0 ] || false
+  [[ "$output" == *"EXIT 1"* ]]
+}
+
+@test "branch cleanup: an unconfirmed merge or the default branch keeps the remote branch" {
+  # Fails if branch-cleanup.sh deletes a branch whose PR is not merged at the approved head, or
+  # deletes the default branch.
+  git push -q origin main
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/bin/sh\necho "${FAKE_MERGED_HEAD:-}"\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
+        --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
+  git push -q origin "$TASK_SHA:refs/heads/feature/x"
+  FAKE_MERGED_HEAD="" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch feature/x
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"APPROVED MERGE NOT CONFIRMED"* ]] || false
+  [ -n "$(git ls-remote --heads origin refs/heads/feature/x)" ]
+  FAKE_MERGED_HEAD="$TASK_SHA" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch main
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"REFUSE DEFAULT BRANCH DELETION"* ]] || false
+  [ -n "$(git ls-remote --heads origin refs/heads/main)" ]
+}
+
+@test "red check: --python names the interpreter when the project keeps no .venv" {
+  # Fails if red-check.sh can only run $PWD/.venv/bin/python.
+  mkdir -p tests "$TEST_TMP/env"
+  printf 'def test_x():\n    assert False\n' > tests/test_x.py
+  printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/env/python"; chmod +x "$TEST_TMP/env/python"
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
+    --test tests/test_x.py --python "$TEST_TMP/env/python"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "red check: the test runs at the base, in the audit tree, with the phase's test copied in" {
+  # Fails if red-check.sh runs the interpreter in the phase checkout, at another commit, or
+  # without the phase's version of the test at --test-path.
+  mkdir -p tests "$TEST_TMP/env"
+  printf 'def test_x():\n    assert "phase" == "base"\n' > tests/test_x.py
+  git add tests && git commit -qm "phase test"
+  printf '#!/bin/sh\n{ pwd -P; git rev-parse HEAD; cat tests/test_x.py; printf "%%s\\n" "$@"; } > "%s/ran"\nexit 1\n' "$TEST_TMP" > "$TEST_TMP/env/python"
+  chmod +x "$TEST_TMP/env/python"
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py \
+    --test tests/test_x.py --python "$TEST_TMP/env/python"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(sed -n 1p "$TEST_TMP/ran")" != "$(pwd -P)" ] || false
+  [ "$(sed -n 2p "$TEST_TMP/ran")" = "$TASK_SHA" ] || false
+  grep -qF 'assert "phase" == "base"' "$TEST_TMP/ran"
+  grep -qx 'tests/test_x.py' "$TEST_TMP/ran"   # the selector reached pytest
+}
+
+@test "red check: a --test-path that leaves the audit tree is refused before anything is written" {
+  # Fails if `..` in --test-path, or a symlink at the base, lets the copy land outside the tree.
+  mkdir -p tests; printf 'x\n' > tests/test_x.py
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path ../escaped.py \
+    --test x --python /bin/false
+  [ "$status" -ne 0 ] || false
+  [ ! -e "$TEST_TMP/escaped.py" ] && [ ! -e "$(dirname "$(mktemp -u)")/escaped.py" ]
+  mkdir -p "$TEST_TMP/elsewhere"; printf 'keep\n' > "$TEST_TMP/elsewhere/test_x.py"
+  git checkout -q -b linkbase "$TASK_SHA"; ln -s "$TEST_TMP/elsewhere" lt; git add lt; git commit -qm link
+  LINKBASE="$(git rev-parse HEAD)"; git checkout -q -
+  run bash "$SKILL_DIR/red-check.sh" --base "$LINKBASE" --test-file tests/test_x.py --test-path lt/test_x.py \
+    --test x --python /bin/false
+  [ "$status" -ne 0 ] || false
+  [ "$(cat "$TEST_TMP/elsewhere/test_x.py")" = keep ]
 }

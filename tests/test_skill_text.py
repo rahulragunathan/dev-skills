@@ -6,10 +6,14 @@ Two hazards come from how the skills are read rather than what they say:
 - The Bash tool runs the user's login shell, often zsh, which reads some bash
   constructs differently (KI-74).
 """
+import os
 import pathlib
 import re
 import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -82,9 +86,8 @@ class ZshTrapLintTest(unittest.TestCase):
 class FenceMarkerTest(unittest.TestCase):
     # The fences the suites run; a missing marker would leave its tests selecting nothing.
     REQUIRED = {
-        "external-review": {"ladder-wrappers", "discovery", "codex-loop", "gemini-loop", "probe", "failure-probe"},
-        "phase-workflow": {"first-push", "after-review", "record-check", "gate", "publish-record", "release-tag",
-                           "branch-cleanup", "return-to-default", "prune", "mid-scan", "dependency-scan", "record-reset"},
+        "external-review": {"failure-probe"},
+        "phase-workflow": {"mid-scan", "dependency-scan"},
         "project-docs": {"roadmap-close"},
     }
 
@@ -448,7 +451,7 @@ class PolicyGapTest(unittest.TestCase):
     def test_reviewer_steps_require_the_sandbox_helper(self):
         # Fails if triage allows a direct command or silently skips verification.
         step = self.er.split("2. **Steps To Reproduce are evidence")[1].split("3. **In phase and repo mode")[0]
-        self.assertIn('only through `"$CLAUDE_PLUGIN_ROOT/skills/external-review/repro-sandbox.sh" FIXTURE -- CMD [ARG...]`', step)
+        self.assertIn('only through `"${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/repro-sandbox.sh" FIXTURE -- CMD [ARG...]`', step)
         self.assertIn("verify by reading and record that method in the note", step)
 
     def test_ki_107_the_whole_record_is_sanitised(self):
@@ -511,8 +514,7 @@ class PolicyGapTest(unittest.TestCase):
 
     def test_ki_111_codex_loop_writes_its_state(self):
         # Fails if the Codex loop leaves no end state for progress to read.
-        text = ER.read_text()
-        fence = text[text.index("# fence: codex-loop"):text.index("# fence: gemini-loop")]
+        fence = (ER.parent / "codex-loop.sh").read_text()
         for state in ("done", "failed", "unavailable"):
             with self.subTest(state=state):
                 self.assertIn(f'echo {state} > "$STATE"', fence)
@@ -739,8 +741,8 @@ class PassNineTest(unittest.TestCase):
         self.assertIn("`<old>` is the disposition the rule gave the row", order)
 
     def test_after_review_uses_pinned_commits_and_unsigned_log_output(self):
-        # Fails if the fence reads REVIEWED again or either log can print a signature.
-        code = fence(PW, "after-review")
+        # Fails if the script reads REVIEWED again or either log can print a signature.
+        code = (PW.parent / "after-review.sh").read_text()
         pin = 'REVIEWED_SHA="$(git rev-parse --verify "$REVIEWED^{commit}")"'
         self.assertIn(pin, code)
         self.assertNotRegex(code.split(pin, 1)[1], r"\$\{?REVIEWED\b")
@@ -864,10 +866,10 @@ class StrongestPerReviewerTest(unittest.TestCase):
     """Asking for Astra must not also switch Gemini to Carbon, and the reverse (KI-158)."""
 
     def test_each_ladder_has_its_own_strongest_switch(self):
-        # Fails if one variable feeds --strongest to both ladders.
-        code = fence(ER, "discovery")
-        codex = next(line for line in code.splitlines() if "codex_ladder --effort" in line)
-        gemini = next(line for line in code.splitlines() if "gemini_ladder --effort" in line)
+        # Fails if one switch feeds --strongest to both ladders.
+        code = (ER.parent / "discovery.sh").read_text()
+        codex = next(line for line in code.splitlines() if "codex-ladder.py\" \"$CACHE\"" in line)
+        gemini = next(line for line in code.splitlines() if "gemini-ladder.py\" --effort" in line)
         self.assertIn("$CODEX_STRONGEST", codex)
         self.assertIn("$GEMINI_STRONGEST", gemini)
         self.assertNotRegex(code, r"\$STRONGEST\b")
@@ -880,6 +882,112 @@ class PhaseRecordResetTest(unittest.TestCase):
         # Fails if a resumed §4 reads the reset record at the approved head, which holds no values.
         four = flat(PW.read_text()).split("## 4. Post-sign-off merge cycle")[1]
         self.assertIn('git show "${APPROVED_SHA}^:docs/PHASE_RECORD.md"', four)
+
+
+class SkillDirTest(unittest.TestCase):
+    """Helpers are named from ${SKILL_DIR}, which every tool can resolve, never CLAUDE_PLUGIN_ROOT (KI-150)."""
+
+    PLUGIN_ROOT_USE = re.compile(r"CLAUDE_PLUGIN_ROOT")
+    # A continued line's backslash-newline is tried first, or the call would end at the first line.
+    INVOCATION = re.compile(r'"\$\{SKILL_DIR(?::\?[^}]*)?\}/((?:\.\./[a-z-]+/)?[\w.-]+\.sh)"((?:\\\n|[^\n`])*)')
+
+    def test_no_skill_names_a_helper_from_the_plugin_root(self):
+        # Fails if a SKILL.md, script or module names CLAUDE_PLUGIN_ROOT at all, which Codex and
+        # Antigravity do not set: a spelling ban, so no helper can come to depend on it again.
+        # name_check.py only recognises the form in other repos.
+        paths = [p for p in sorted(ROOT.glob("skills/**/*")) if p.suffix in (".md", ".sh", ".py")
+                 and "tests" not in p.relative_to(ROOT).parts
+                 and p.name != "name_check.py"]
+        uses = [f"{p.relative_to(ROOT)}:{n}" for p in paths
+                for n, line in enumerate(p.read_text().splitlines(), 1) if self.PLUGIN_ROOT_USE.search(line)]
+        self.assertEqual(uses, [])
+
+    def test_every_documented_script_call_matches_the_script(self):
+        # Fails if a SKILL.md calls a script that is not there, or passes a --flag the script's
+        # usage does not name, so the documented call and the script have drifted apart.
+        problems = []
+        for skill in SKILLS:
+            for m in self.INVOCATION.finditer(skill.read_text()):
+                script = (skill.parent / m.group(1)).resolve()
+                if not script.is_file():
+                    problems.append(f"{skill.parent.name}: {m.group(1)} is missing")
+                    continue
+                text = script.read_text()
+                for flag in re.findall(r"(?<![\w-])--[a-z][\w-]*", m.group(2)):
+                    # Code that parses it (a case arm or a test), not a mention in a comment.
+                    f = re.escape(flag)
+                    if not re.search(rf"^[^#\n]*(?:{f}(?:\|[\w-]+)*\)|= {f}\b|\"{f}\")", text, re.M):
+                        problems.append(f"{skill.parent.name}: {m.group(1)} takes no {flag}")
+        self.assertEqual(problems, [])
+
+    def test_every_documented_script_call_passes_the_flags_its_script_requires(self):
+        # Fails if a SKILL.md calls a script without a flag its usage line requires (one not in
+        # [brackets]), so the call would stop at the script's usage check.
+        problems = []
+        for skill in SKILLS:
+            for m in self.INVOCATION.finditer(skill.read_text()):
+                script = (skill.parent / m.group(1)).resolve()
+                usage = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)",
+                                  script.read_text(), re.M) if script.is_file() else None
+                if not usage:
+                    continue
+                required = re.findall(r"(?<![\w-])--[a-z][\w-]*", re.sub(r"\[[^\]]*\]", "", usage.group(1)))
+                problems += [f"{skill.parent.name}: {m.group(1)} called without {flag}"
+                             for flag in required
+                             if flag not in re.findall(r"(?<![\w-])--[a-z][\w-]*(?![\w-])", m.group(2))]
+        self.assertEqual(problems, [])
+
+    def test_new_scripts_print_their_whole_header_and_refuse_a_flag_without_a_value(self):
+        # Fails if a script's --help stops before its exit meanings, or a flag given last with no
+        # value loops forever or exits with anything but the usage code 64.
+        problems = []
+        for script in sorted(ROOT.glob("skills/*/*.sh")):
+            usage = re.search(rf"^#   bash {re.escape(script.name)} --([a-z][\w-]*)", script.read_text(), re.M)
+            if not usage:
+                continue
+            name = f"{script.parent.name}/{script.name}"
+            r = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, timeout=10)
+            if r.returncode != 0 or "Exit" not in r.stdout:
+                problems.append(f"{name} --help: exit {r.returncode}, or it omits its exit meanings")
+            header = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)", script.read_text(), re.M)
+            # Every flag that takes a value, given last or followed by another flag, is a usage error.
+            for flag in re.findall(r"--([a-z][\w-]*) [A-Z]", header.group(1)):
+                # `--help --help`: a script that takes the first --help as the value would print
+                # its help at the second and exit 0, not stop at a missing required flag.
+                for argv in (["--" + flag], ["--" + flag, "--help", "--help"]):
+                    try:
+                        with tempfile.TemporaryDirectory() as cwd:
+                            r = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                                               text=True, timeout=5, cwd=cwd)
+                        if r.returncode != 64:
+                            problems.append(f"{name} {' '.join(argv)}: exit {r.returncode}")
+                    except subprocess.TimeoutExpired:
+                        problems.append(f"{name} {' '.join(argv)}: never returned")
+        self.assertEqual(problems, [])
+
+    def test_scripts_find_their_siblings_from_a_copy_at_a_path_with_a_space(self):
+        # Fails if a script needs CLAUDE_PLUGIN_ROOT, or splits its own path at a space, to find
+        # what sits beside it: --help must work for every script SKILL.md calls, and discovery.sh must reach
+        # codex-ladder.py and gemini-ladder.py and write its rung file.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "plugin copy"
+            shutil.copytree(ROOT / "skills", copy / "skills", ignore=shutil.ignore_patterns("tests"))
+            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_ROOT", "SKILL_DIR")}
+            env["PATH"] = "/usr/bin:/bin"   # no agy: discovery reports it and still writes the file
+            failures = []
+            documented = {(skill.parent / m.group(1)).resolve().relative_to(ROOT / "skills")
+                          for skill in SKILLS for m in self.INVOCATION.finditer(skill.read_text())}
+            for script in sorted(copy / "skills" / rel for rel in documented):
+                r = subprocess.run(["bash", str(script), "--help"], env=env, capture_output=True, text=True)
+                if r.returncode != 0:
+                    failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
+            pad = pathlib.Path(tmp) / "review pad"
+            r = subprocess.run(["bash", str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+                                "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
+                               env=env, capture_output=True, text=True)
+            if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+                failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
+            self.assertEqual(failures, [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,15 @@ REFUSE = re.compile(r"(?<![\w\]])\[([^\[\]\n]+)\]\[([^\[\]\n]*)\]")  # not an in
 SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh)")
 # The plugin's own root, as the skills spell it in commands.
 PLUGIN_ROOT = re.compile(r"^\$\{?CLAUDE_PLUGIN_ROOT\}?/")
+# `${SKILL_DIR}`, optionally with a `:?message` guard: the folder holding the doc that names it.
+# Interpreter options whose value is the next word, so it is not the script.
+# Per interpreter: the options whose value is the next word, and the options after which the
+# command runs a module or a string rather than a script file. A shell's -e is errexit.
+OPTION_WITH_VALUE = {"python3": {"-W", "-X"}, "python": {"-W", "-X"}, "node": {"-r", "--require"},
+                     "bash": {"-o"}, "sh": {"-o"}}
+MODE_SWITCH = {"python3": {"-m", "-c"}, "python": {"-m", "-c"}, "node": {"-e", "-p"},
+               "bash": {"-c"}, "sh": {"-c"}}
+SKILL_DIR = re.compile(r"^\$\{SKILL_DIR(?::\?[^}]*)?\}/")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 HTML_ID = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
 DETAIL_FILES = {prefix: f"docs/{name}" for prefix, name in FILES.items()}
@@ -209,19 +218,25 @@ def visible_lines(text: str) -> list[str]:
 
 # Marks a path written from "$CLAUDE_PLUGIN_ROOT/...": it is read from the root only.
 ROOTED = "\0root/"
+# Marks a path written from "${SKILL_DIR}/...": it is read from the doc's own folder only.
+SKILLED = "\0skill/"
 
 
 def path_token(token: str) -> str | None:
     """The path a backticked token names, or None when it is not path-shaped."""
     token = SUFFIX.sub("", token.strip("\"'"))
-    rooted = PLUGIN_ROOT.match(token)
-    if rooted:
-        token = token[rooted.end():]
-    if (not token or ("/" not in token and not rooted) or token.startswith("/") or "//" in token
+    # A prefixed path is resolved from its marker's base, so it needs no slash of its own.
+    marker = ""
+    for prefix, mark in ((SKILL_DIR, SKILLED), (PLUGIN_ROOT, ROOTED)):
+        found = prefix.match(token)
+        if found:
+            token, marker = token[found.end():], mark
+            break
+    if (not token or ("/" not in token and not marker) or token.startswith("/") or "//" in token
             or "..." in token.split("/")          # an elided path, `skills/...`
             or SCHEME.match(token) or NOT_A_PATH & set(token)):
         return None
-    return ROOTED + token if rooted else token
+    return marker + token
 
 
 def locate(repo: Repo, token: str | None, doc_dir: str) -> str | None:
@@ -234,6 +249,9 @@ def locate(repo: Repo, token: str | None, doc_dir: str) -> str | None:
         return None
     if token.startswith(ROOTED):
         return os.path.normpath(token[len(ROOTED):])
+    if token.startswith(SKILLED):
+        # A path that climbs out of the repository is returned as it is, so it is reported missing.
+        return os.path.normpath(os.path.join(doc_dir, token[len(SKILLED):]))
     first = token.split("/", 1)[0]
     from_doc = os.path.normpath(os.path.join(doc_dir, token))
     if first in (".", "..") or repo.present(os.path.join(doc_dir, first)):
@@ -325,11 +343,21 @@ def check_command(repo, words, doc_dir, found) -> str | None:
     script = locate(repo, path_token(first), doc_dir)
     args = words[1:]
     if not script and first in INTERPRETERS:
-        operand = locate(repo, path_token(words[1]), doc_dir)
-        if operand:
-            first, script, args = words[1], operand, words[2:]
-        elif SCRIPT_NAME.fullmatch(words[1]):
-            first, args = words[1], words[2:]
+        # Skip the interpreter's own options, such as `python3 -I`, to reach the script. An
+        # option that takes a value (`-W error`, `-o pipefail`) skips its value too; `--` ends
+        # the options; a mode switch (`-m`, `-c`, `-e`) means no script file follows.
+        at, ended = 1, False
+        while at < len(words) and words[at].startswith("-") and words[at] not in MODE_SWITCH[first]:
+            if words[at] == "--":
+                at, ended = at + 1, True
+                break
+            at += 2 if words[at] in OPTION_WITH_VALUE[first] else 1
+        if at < len(words) and (ended or not words[at].startswith("-")):
+            operand = locate(repo, path_token(words[at]), doc_dir)
+            if operand:
+                first, script, args = words[at], operand, words[at + 1:]
+            elif SCRIPT_NAME.fullmatch(words[at]):
+                first, args = words[at], words[at + 1:]
     if not script and SCRIPT_NAME.fullmatch(first):
         # `python3 roadmap.py` or `roadmap.py run`: one tracked file of that name is
         # the script; none is a missing command; two cannot be told apart.

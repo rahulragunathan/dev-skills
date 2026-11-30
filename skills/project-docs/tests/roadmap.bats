@@ -8,7 +8,10 @@
 # is.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
+  # The skill's documented blocks name its helpers from ${SKILL_DIR}, the folder holding SKILL.md.
+  export SKILL_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
   export DOCS="$TEST_TMP/docs"
   # roadmap.py keeps recovery copies in the temporary folder; this one is cleaned up.
   export TMPDIR="$TEST_TMP/tmp"
@@ -376,7 +379,7 @@ sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')
 pathlib.Path(sys.argv[2]).write_text(fence(sys.argv[1], 'roadmap-close').replace('<entry-id>', 'KI-02'))
 PY
   cd "$TEST_TMP"
-  CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)" run bash "$TEST_TMP/commands.sh"
+  run bash "$TEST_TMP/commands.sh"
   [ "$status" -eq 0 ]
   [ "$(grep -c 'DOOMED-BODY' "$DOCS/KNOWN_ISSUES.md")" -eq 0 ] || false
   grep -q 'SURVIVOR-ONE' "$DOCS/KNOWN_ISSUES.md"
@@ -386,7 +389,7 @@ PY
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); p.write_text('\n'.join(l for l in p.read_text().splitlines() if ' check ' in l) + '\n')
 PYCODE
-  CLAUDE_PLUGIN_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)" run bash "$TEST_TMP/commands.sh"
+  run bash "$TEST_TMP/commands.sh"
   [ "$status" -eq 1 ]
 }
 

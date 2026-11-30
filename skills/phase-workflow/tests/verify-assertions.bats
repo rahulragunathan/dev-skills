@@ -15,6 +15,7 @@
 # rather than as the source it was meant to be.
 
 setup() {
+  unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
   export REPO="$TEST_TMP/repo"
   mkdir -p "$REPO/t"

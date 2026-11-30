@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run synthetic reviewer steps with the fixture as their only writable host directory.
 set -eu
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;; esac
 if [ "$#" -lt 3 ] || [ "$2" != -- ]; then
   echo 'Usage: repro-sandbox.sh FIXTURE -- CMD [ARG...]' >&2
   exit 2

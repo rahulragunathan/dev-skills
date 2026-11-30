@@ -10,6 +10,64 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-11-30 — pre-setup
+
+### Added
+
+- **The plugin installs and runs in Codex and Antigravity**, from GitHub, as it does in Claude
+  Code. README gives each tool's install and update commands.
+- **`tests/smoke-matrix.sh`** runs the plugin in Claude Code, Codex or Antigravity: Codex and
+  Antigravity install the pushed branch, and Claude Code loads a disposable snapshot of the checkout,
+  which must be clean and at that branch's tip. One agent session follows the skills in a fixture repository at a
+  path with a space, and the script checks the exit codes it wrote and the session's own. It
+  refuses to run over a real install of the plugin. AGENTS.md has it run in all three tools
+  before a PR is marked ready.
+- **`codex-review.sh`**: in Codex, phase-workflow §3 step 2's correctness pass runs
+  `codex review --base` in a shared clone of the candidate head, read-only.
+
+### Changed
+
+- **`ENH-48`: the long shell blocks are scripts.** external-review's discovery, both review
+  loops and the probe, and phase-workflow's first push, gate, record reset, release tag, merge,
+  branch cleanup, return to the default branch, prune, after-review, record checks and red check,
+  now sit beside their skills. Each takes its inputs as flags; no step reads a variable an earlier
+  command set, and the few blocks left inline take literal values from the phase record.
+  Discovery writes its rungs to a file in the review scratchpad, which the loops read, and removes
+  an old one first. Every script a SKILL.md calls answers `--help` with its whole header, and
+  exits 64 on a flag with no value. Tests check that each documented call passes the flags its
+  script requires, and only flags it parses.
+- §3 step 2 maps its passes to each tool. A pass a tool lacks is a recorded coverage gap; an
+  empty or failed run is a failed pass, never a clean one.
+- The PR body's last line names the tool that ran the phase.
+- §3 says a pass returning, such as `/security-review`'s report, does not end the turn: the next
+  step starts at once.
+- `red-check.sh` takes `--python` for a project whose environment is not `.venv`, and refuses a
+  `--test-path` that leaves the audit tree, by `..` or through a symlink at the base.
+- `codex-review.sh` resolves both commits once, in the source repository, runs no hooks, checks
+  symlinks out as plain files whatever git config the environment carries, refuses a folder as `--out`, clears an old answer before any
+  check, and counts a blank answer as a failed pass.
+- The review loops send Codex its prompt on stdin, refuse a rung that is not a model name or a
+  rung file missing a reviewer's line, and clear an attempt's files before any check. Discovery
+  keeps a new scratchpad private, refuses an unknown effort, and writes its rung file whole.
+- A flag's value can no longer be another flag: each script exits 64 instead.
+- Each SKILL.md says how to quote a substituted value that holds a shell character.
+- The name check reads each interpreter's own options: a shell's `-e` is errexit, Python's `-m`
+  and `-c` and Node's `-e` run no script file, and the word after `--` is the script.
+- `KI-165` to `KI-168` filed from the phase's external review; the rest of its findings are
+  fixed here or added to grouped entries.
+- The name check resolves `${SKILL_DIR}/…` paths from the doc's own folder, reports one that
+  leaves the repository, and skips an interpreter option's value (`python3 -W error x.py`).
+
+### Fixed
+
+- **`KI-150`: helper commands needed `CLAUDE_PLUGIN_ROOT`, which Codex and Antigravity do not
+  set.** Each SKILL.md names its helpers as `${SKILL_DIR}/<name>`, says once that the agent
+  replaces it with the folder holding that SKILL.md, and guards it with `:?`, so an unreplaced
+  name stops with a message. A test fails on any `CLAUDE_PLUGIN_ROOT` under `skills/` and runs
+  every documented script from a copy of the plugin at a path with a space.
+- **`KI-164`: phase end needed review commands only Claude Code has.** §3 step 2 now maps each
+  pass to Codex and Antigravity, as listed under Changed.
+
 ## [2.5.6] - 2026-11-29
 
 ### Added
@@ -1374,7 +1432,15 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.6...v2.6.0
+[2.5.6]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.5...v2.5.6
+[2.5.5]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.4...v2.5.5
+[2.5.4]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.3...v2.5.4
+[2.5.3]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.2...v2.5.3
+[2.5.2]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.1...v2.5.2
+[2.5.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.1...v2.5.0
 [2.4.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/rahulragunathan/dev-skills/compare/v2.3.0...v2.3.1

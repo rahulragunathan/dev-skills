@@ -27,6 +27,7 @@
 # exits 1 and the bundle must not be sent.
 
 set -uo pipefail
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
 EXTRA_EXCL=()
 while [ "${1:-}" = "--exclude" ]; do
