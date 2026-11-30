@@ -96,8 +96,9 @@ check_rc names
 check_rc discovery
 if [ -s "$OUT/review/rungs" ]; then echo "ok   discovery wrote its rung file"
 else echo "FAIL discovery wrote no rung file at smoke/review/rungs"; fails=$((fails + 1)); fi
-# §3 step 2's table: Antigravity has no correctness pass, so its expected answer is a gap.
-if [ "$REVIEW" = 1 ] && [ "$TOOL" = agy ]; then
+# §3 step 2's table: Antigravity has no correctness pass, and Codex's runs only outside Codex's
+# own sandbox, which a codex exec session cannot leave; both answer with a gap.
+if [ "$REVIEW" = 1 ] && [ "$TOOL" != claude ]; then
   got="$(tr -d '[:space:]' < "$OUT/review.rc" 2>/dev/null)"
   if [ "$got" = gap ]; then echo "ok   review recorded as a coverage gap"
   else echo "FAIL review (expected gap, got: ${got:-none written})"; fails=$((fails + 1)); fi
