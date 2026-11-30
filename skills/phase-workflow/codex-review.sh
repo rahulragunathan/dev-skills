@@ -6,8 +6,8 @@
 # Run from the repository. It checks out HEAD into a shared clone in a temporary folder, so the
 # review reads only committed, tracked files at that commit and never the working tree, and runs
 # `codex review --base` there in Codex's read-only sandbox. A clone, not a worktree: a worktree
-# writes into .git, which Codex's workspace-write sandbox keeps read-only. The clone is removed
-# afterwards.
+# writes into .git, which the sandbox a Codex session runs its commands in keeps read-only. The
+# clone is removed afterwards.
 # The answer goes to FILE and Codex's log to FILE's name with .log in place of its extension.
 #
 # Exit 0 when Codex exited 0 with a non-empty answer; 1 when the pass failed (FILE is then not
@@ -19,11 +19,11 @@ usage() { echo "usage: codex-review.sh --base SHA --head SHA --model SLUG:EFFORT
 BASE="" HEAD_SHA="" MODEL="" OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="${2:-}"; shift 2 ;;
-    --head) HEAD_SHA="${2:-}"; shift 2 ;;
-    --model) MODEL="${2:-}"; shift 2 ;;
-    --out) OUT="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --base) BASE="${2:-}"; shift 2 || usage ;;
+    --head) HEAD_SHA="${2:-}"; shift 2 || usage ;;
+    --model) MODEL="${2:-}"; shift 2 || usage ;;
+    --out) OUT="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
@@ -31,13 +31,13 @@ done
 case "$MODEL" in ?*:?*) ;; *) usage ;; esac
 slug="${MODEL%%:*}" effort="${MODEL#*:}"
 
+TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"; exit 1; }
 for c in "$BASE" "$HEAD_SHA"; do
   git rev-parse --verify --quiet "$c^{commit}" >/dev/null || { echo "NOT A COMMIT: $c — stop"; exit 1; }
 done
 LOG="${OUT%.*}.log"; PART="$OUT.part"
 rm -f -- "$OUT" "$PART" "$LOG"   # never inherit a previous attempt's answer
 
-TOP="$(git rev-parse --show-toplevel)" || { echo "NOT A GIT REPOSITORY — stop"; exit 1; }
 WT="$(mktemp -d "${TMPDIR:-/tmp}/codex-review.XXXXXX")" || exit 1
 cleanup() { rm -rf -- "$WT" || echo "REVIEW TREE RETAINED: $WT"; }
 trap cleanup EXIT
@@ -55,5 +55,6 @@ if [ "$rc" = 0 ] && [ -s "$PART" ]; then
   exit 0
 fi
 rm -f -- "$PART"
-echo "FAILED — codex review exit $rc, $( [ "$rc" = 0 ] && echo 'empty answer' || echo 'see the log'): $LOG"
+if [ "$rc" = 0 ]; then why="empty answer"; else why="see the log"; fi
+echo "FAILED — codex review exit $rc, $why: $LOG"
 exit 1

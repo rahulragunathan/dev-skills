@@ -15,13 +15,13 @@ usage() { echo "usage: release-tag.sh --approved-sha VALUE --pr VALUE --repo VAL
 APPROVED_SHA="" PR="" REPO="" TAG="" ORIGIN_URL="" ORIGIN_PUSH_URL=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 ;;
-    --pr) PR="${2:-}"; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --tag) TAG="${2:-}"; shift 2 ;;
-    --origin-url) ORIGIN_URL="${2:-}"; shift 2 ;;
-    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 || usage ;;
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --tag) TAG="${2:-}"; shift 2 || usage ;;
+    --origin-url) ORIGIN_URL="${2:-}"; shift 2 || usage ;;
+    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

@@ -15,14 +15,14 @@ usage() { echo "usage: gate.sh --phase-branch VALUE --inspected VALUE --origin-u
 PHASE_BRANCH="" INSPECTED="" ORIGIN_URL="" ORIGIN_PUSH_URL="" REPO="" DEFAULT_BRANCH="" PR=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 ;;
-    --inspected) INSPECTED="${2:-}"; shift 2 ;;
-    --origin-url) ORIGIN_URL="${2:-}"; shift 2 ;;
-    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 ;;
-    --pr) PR="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 || usage ;;
+    --inspected) INSPECTED="${2:-}"; shift 2 || usage ;;
+    --origin-url) ORIGIN_URL="${2:-}"; shift 2 || usage ;;
+    --origin-push-url) ORIGIN_PUSH_URL="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

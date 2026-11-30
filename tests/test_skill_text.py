@@ -911,9 +911,11 @@ class SkillDirTest(unittest.TestCase):
                 if not script.is_file():
                     problems.append(f"{skill.parent.name}: {m.group(1)} is missing")
                     continue
-                usage = script.read_text()
+                text = script.read_text()
                 for flag in re.findall(r"(?<![\w-])--[a-z][\w-]*", m.group(2)):
-                    if flag not in usage:
+                    # Code that parses it (a case arm or a test), not a mention in a comment.
+                    f = re.escape(flag)
+                    if not re.search(rf"^[^#\n]*(?:{f}(?:\|[\w-]+)*\)|= {f}\b|\"{f}\")", text, re.M):
                         problems.append(f"{skill.parent.name}: {m.group(1)} takes no {flag}")
         self.assertEqual(problems, [])
 
@@ -933,13 +935,34 @@ class SkillDirTest(unittest.TestCase):
                              for flag in required if flag not in m.group(2)]
         self.assertEqual(problems, [])
 
+    def test_new_scripts_print_their_whole_header_and_refuse_a_flag_without_a_value(self):
+        # Fails if a script's --help stops before its exit meanings, or a flag given last with no
+        # value loops forever or exits with anything but the usage code 64.
+        problems = []
+        for script in sorted(ROOT.glob("skills/*/*.sh")):
+            usage = re.search(rf"^#   bash {re.escape(script.name)} --([a-z][\w-]*)", script.read_text(), re.M)
+            if not usage:
+                continue
+            name = f"{script.parent.name}/{script.name}"
+            r = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, timeout=10)
+            if "Exit" not in r.stdout:
+                problems.append(f"{name} --help omits its exit meanings")
+            try:
+                r = subprocess.run(["bash", str(script), "--" + usage.group(1)], capture_output=True,
+                                   text=True, timeout=5, cwd=tempfile.gettempdir())
+                if r.returncode != 64:
+                    problems.append(f"{name} --{usage.group(1)} with no value: exit {r.returncode}")
+            except subprocess.TimeoutExpired:
+                problems.append(f"{name} --{usage.group(1)} with no value never returned")
+        self.assertEqual(problems, [])
+
     def test_scripts_find_their_siblings_from_a_copy_at_a_path_with_a_space(self):
         # Fails if a script needs CLAUDE_PLUGIN_ROOT, or splits its own path at a space, to find
         # what sits beside it: --help must work for every script SKILL.md calls, and discovery.sh must reach
         # codex-ladder.py and gemini-ladder.py and write its rung file.
         with tempfile.TemporaryDirectory() as tmp:
             copy = pathlib.Path(tmp) / "plugin copy"
-            shutil.copytree(ROOT / "skills", copy / "skills")
+            shutil.copytree(ROOT / "skills", copy / "skills", ignore=shutil.ignore_patterns("tests"))
             env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_ROOT", "SKILL_DIR")}
             env["PATH"] = "/usr/bin:/bin"   # no agy: discovery reports it and still writes the file
             failures = []

@@ -218,21 +218,18 @@ SKILLED = "\0skill/"
 def path_token(token: str) -> str | None:
     """The path a backticked token names, or None when it is not path-shaped."""
     token = SUFFIX.sub("", token.strip("\"'"))
-    skilled = SKILL_DIR.match(token)
-    if skilled:
-        rest = token[skilled.end():]
-        if (not rest or rest.startswith("/") or "//" in rest or "..." in rest.split("/")
-                or SCHEME.match(rest) or NOT_A_PATH & set(rest)):
-            return None
-        return SKILLED + rest
-    rooted = PLUGIN_ROOT.match(token)
-    if rooted:
-        token = token[rooted.end():]
-    if (not token or ("/" not in token and not rooted) or token.startswith("/") or "//" in token
+    # A prefixed path is resolved from its marker's base, so it needs no slash of its own.
+    marker = ""
+    for prefix, mark in ((SKILL_DIR, SKILLED), (PLUGIN_ROOT, ROOTED)):
+        found = prefix.match(token)
+        if found:
+            token, marker = token[found.end():], mark
+            break
+    if (not token or ("/" not in token and not marker) or token.startswith("/") or "//" in token
             or "..." in token.split("/")          # an elided path, `skills/...`
             or SCHEME.match(token) or NOT_A_PATH & set(token)):
         return None
-    return ROOTED + token if rooted else token
+    return marker + token
 
 
 def locate(repo: Repo, token: str | None, doc_dir: str) -> str | None:

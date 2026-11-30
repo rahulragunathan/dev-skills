@@ -10,13 +10,12 @@
 
 set -euo pipefail
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: after-review.sh --reviewed VALUE" >&2; exit 64; }
 REVIEWED=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --reviewed) REVIEWED="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --reviewed) REVIEWED="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

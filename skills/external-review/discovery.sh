@@ -19,12 +19,12 @@ usage() { echo "usage: discovery.sh --scratchpad DIR [--effort LEVEL] [--codex-s
 DIR="" EFFORT=high CODEX_STRONGEST="" GEMINI_STRONGEST="" CACHE="$HOME/.codex/models_cache.json"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; [ -n "$DIR" ] || usage; shift 2 ;;
-    --effort) EFFORT="${2:-}"; [ -n "$EFFORT" ] || usage; shift 2 ;;
+    --scratchpad) DIR="${2:-}"; [ -n "$DIR" ] || usage; shift 2 || usage ;;
+    --effort) EFFORT="${2:-}"; [ -n "$EFFORT" ] || usage; shift 2 || usage ;;
     --codex-strongest) CODEX_STRONGEST=--strongest; shift ;;
     --gemini-strongest) GEMINI_STRONGEST=--strongest; shift ;;
-    --codex-cache) CACHE="${2:-}"; [ -n "$CACHE" ] || usage; shift 2 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --codex-cache) CACHE="${2:-}"; [ -n "$CACHE" ] || usage; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

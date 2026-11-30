@@ -19,14 +19,14 @@ usage() { echo "usage: codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --
 DIR="" ROOT="" MODE="" N="" CHUNK="" ATTEMPT="" PROMPT_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 ;;
-    --root) ROOT="${2:-}"; shift 2 ;;
-    --mode) MODE="${2:-}"; shift 2 ;;
-    --pass) N="${2:-}"; shift 2 ;;
-    --chunk) CHUNK="${2:-}"; shift 2 ;;
-    --attempt) ATTEMPT="${2:-}"; shift 2 ;;
-    --prompt-file) PROMPT_FILE="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
+    --root) ROOT="${2:-}"; shift 2 || usage ;;
+    --mode) MODE="${2:-}"; shift 2 || usage ;;
+    --pass) N="${2:-}"; shift 2 || usage ;;
+    --chunk) CHUNK="${2:-}"; shift 2 || usage ;;
+    --attempt) ATTEMPT="${2:-}"; shift 2 || usage ;;
+    --prompt-file) PROMPT_FILE="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

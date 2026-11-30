@@ -15,16 +15,17 @@
 
 set -uo pipefail
 
+usage() { echo "usage: smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]" >&2; exit 64; }
 TOOL="${1:-}"; shift || true
 REF="" REVIEW=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="${2:?--ref needs a branch}"; shift 2 ;;
     --with-review) REVIEW=1; shift ;;
-    *) echo "usage: smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]" >&2; exit 64 ;;
+    *) usage ;;
   esac
 done
-case "$TOOL" in claude|codex|agy) ;; *) echo "usage: smoke-matrix.sh claude|codex|agy [--ref BRANCH] [--with-review]" >&2; exit 64 ;; esac
+case "$TOOL" in claude|codex|agy) ;; *) usage ;; esac
 
 CHECKOUT="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 REPO_URL="https://github.com/rahulragunathan/dev-skills"

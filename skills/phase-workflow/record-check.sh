@@ -15,10 +15,10 @@ usage() { echo "usage: record-check.sh --inspected VALUE --pr VALUE --repo VALUE
 INSPECTED="" PR="" REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --inspected) INSPECTED="${2:-}"; shift 2 ;;
-    --pr) PR="${2:-}"; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --inspected) INSPECTED="${2:-}"; shift 2 || usage ;;
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

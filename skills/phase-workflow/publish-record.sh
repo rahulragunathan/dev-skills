@@ -10,16 +10,15 @@
 
 set -euo pipefail
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: publish-record.sh --gate-sha VALUE --pr VALUE --repo VALUE --record-file VALUE" >&2; exit 64; }
 GATE_SHA="" PR="" REPO="" RECORD_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --gate-sha) GATE_SHA="${2:-}"; shift 2 ;;
-    --pr) PR="${2:-}"; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --record-file) RECORD_FILE="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --gate-sha) GATE_SHA="${2:-}"; shift 2 || usage ;;
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --record-file) RECORD_FILE="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
@@ -30,7 +29,7 @@ pr_head() { gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid; }
   || { echo "HEAD MOVED SINCE THE GATE — stop"; exit 1; }
 # The body names the head it was reviewed at, so a later push shows the record is stale.
 # It is read whole before gh starts, so a failed read publishes nothing, and goes on
-# stdin: no copy on disk, and no trap to replace in the shell running this.
+# stdin, so no copy is left on disk.
 RECORD="$(cat "$RECORD_FILE")" && [ -n "$RECORD" ] || { echo "CANNOT READ THE REVIEW RECORD — nothing published"; exit 1; }
 printf 'Review record for %s.\n\n%s\n' "$GATE_SHA" "$RECORD" | gh pr edit "$PR" -R "$REPO" --body-file -
 # Detection, not prevention: a head that differs from the gate's afterwards is reported.

@@ -10,16 +10,15 @@
 
 set -euo pipefail
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: red-check.sh --base VALUE --test-file VALUE --test-path VALUE --test VALUE" >&2; exit 64; }
 BASE="" TEST_FILE="" TEST_PATH="" TEST=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="${2:-}"; shift 2 ;;
-    --test-file) TEST_FILE="${2:-}"; shift 2 ;;
-    --test-path) TEST_PATH="${2:-}"; shift 2 ;;
-    --test) TEST="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --base) BASE="${2:-}"; shift 2 || usage ;;
+    --test-file) TEST_FILE="${2:-}"; shift 2 || usage ;;
+    --test-path) TEST_PATH="${2:-}"; shift 2 || usage ;;
+    --test) TEST="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

@@ -10,14 +10,13 @@
 
 set -euo pipefail
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: prune.sh --default-branch VALUE [--approved-sha VALUE]" >&2; exit 64; }
 DEFAULT_BRANCH="" APPROVED_SHA=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 ;;
-    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
+    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

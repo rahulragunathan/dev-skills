@@ -10,18 +10,17 @@
 
 set -euo pipefail
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 usage() { echo "usage: merge.sh --merge-method VALUE --approved-sha VALUE --pr VALUE --repo VALUE --phase-branch VALUE --default-branch VALUE" >&2; exit 64; }
 MERGE_METHOD="" APPROVED_SHA="" PR="" REPO="" PHASE_BRANCH="" DEFAULT_BRANCH=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --merge-method) MERGE_METHOD="${2:-}"; shift 2 ;;
-    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 ;;
-    --pr) PR="${2:-}"; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 ;;
-    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --merge-method) MERGE_METHOD="${2:-}"; shift 2 || usage ;;
+    --approved-sha) APPROVED_SHA="${2:-}"; shift 2 || usage ;;
+    --pr) PR="${2:-}"; shift 2 || usage ;;
+    --repo) REPO="${2:-}"; shift 2 || usage ;;
+    --phase-branch) PHASE_BRANCH="${2:-}"; shift 2 || usage ;;
+    --default-branch) DEFAULT_BRANCH="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

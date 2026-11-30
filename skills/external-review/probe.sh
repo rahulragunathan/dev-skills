@@ -17,9 +17,9 @@ usage() { echo "usage: probe.sh --scratchpad DIR [--root ROOT]" >&2; exit 64; }
 DIR="" ROOT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 ;;
-    --root) ROOT="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
+    --root) ROOT="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done

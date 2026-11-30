@@ -17,12 +17,12 @@ usage() { echo "usage: gemini-loop.sh --scratchpad DIR --mode MODE --pass N --ch
 DIR="" MODE="" N="" CHUNK="" ATTEMPT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --scratchpad) DIR="${2:-}"; shift 2 ;;
-    --mode) MODE="${2:-}"; shift 2 ;;
-    --pass) N="${2:-}"; shift 2 ;;
-    --chunk) CHUNK="${2:-}"; shift 2 ;;
-    --attempt) ATTEMPT="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --scratchpad) DIR="${2:-}"; shift 2 || usage ;;
+    --mode) MODE="${2:-}"; shift 2 || usage ;;
+    --pass) N="${2:-}"; shift 2 || usage ;;
+    --chunk) CHUNK="${2:-}"; shift 2 || usage ;;
+    --attempt) ATTEMPT="${2:-}"; shift 2 || usage ;;
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
@@ -31,18 +31,19 @@ done
 RUNGS="$(sed -n 's/^gemini //p' "$DIR/rungs")"
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
 
+PROMPT="$(cat "$DIR/gemini_prompt_p${N}_c${CHUNK}.txt" 2>/dev/null)" && [ -n "$PROMPT" ] \
+  || { echo "no prompt for this chunk — not run"; exit 1; }
+# agy cuts a longer prompt short and still exits 0, so measure what is sent, in bytes. wc
+# ends the pipeline, so its status is the one checked: a count from a failed wc is not used.
+SIZE="$(printf '%s' "$PROMPT" | wc -c)" || SIZE=""
+SIZE="${SIZE//[[:space:]]/}"
+case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the prompt — not run"; exit 1 ;; esac
+[ "$SIZE" -le 120000 ] || { echo "prompt over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
+
 for m in $RUNGS; do
   OUT="$DIR/gemini_${MODE}_p${N}_c${CHUNK}_a${ATTEMPT}_$m.txt"
   PART="${OUT%.txt}.part"; ERR="${OUT%.txt}.err"; STATE="${OUT%.txt}.state"
   rm -f "$OUT" "$PART" "${OUT%.txt}.partial" "$ERR" "$STATE"   # never inherit a previous attempt
-  PROMPT="$(cat "$DIR/gemini_prompt_p${N}_c${CHUNK}.txt" 2>/dev/null)" && [ -n "$PROMPT" ] \
-    || { echo "no prompt for this chunk — not run"; exit 1; }
-  # agy cuts a longer prompt short and still exits 0, so measure what is sent, in bytes. wc
-  # ends the pipeline, so its status is the one checked: a count from a failed wc is not used.
-  SIZE="$(printf '%s' "$PROMPT" | wc -c)" || SIZE=""
-  SIZE="${SIZE//[[:space:]]/}"
-  case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the prompt — not run"; exit 1 ;; esac
-  [ "$SIZE" -le 120000 ] || { echo "prompt over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
   # An id with an effort suffix carries its effort; a suffix-less one is told high.
   case "$m" in *-high|*-xhigh|*-max|*-medium) EFFORT_FLAG=() ;; *) EFFORT_FLAG=(--effort high) ;; esac
   rc=0
