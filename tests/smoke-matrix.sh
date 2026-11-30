@@ -41,12 +41,13 @@ REMOTE="$(git ls-remote "$REPO_URL" "refs/heads/$REF")" || { echo "cannot read $
 REMOTE="${REMOTE%%[[:space:]]*}"
 [ "$REMOTE" = "$TESTED" ] || { echo "$REPO_URL's $REF (${REMOTE:-absent}) is not the checkout's HEAD ($TESTED); push first" >&2; exit 1; }
 # The test install uses the real name, so a real install would be removed with it: refuse instead.
-# A plugin list that cannot be read counts as installed: refuse rather than guess.
+# A plugin list that cannot be read counts as installed: refuse rather than guess. An empty
+# one, read without error, is a clean profile.
 case "$TOOL" in
-  codex) list="$(codex plugin list 2>/dev/null && codex plugin marketplace list 2>/dev/null)" && [ -n "$list" ] \
-           && ! printf '%s\n' "$list" | grep -Eq "^dev-skills@dev-skills[[:space:]]|^dev-skills[[:space:]]" \
+  codex) list="$(codex plugin list 2>/dev/null && codex plugin marketplace list 2>/dev/null)" \
+           && ! printf '%s\n' "$list" | grep -E "^dev-skills@dev-skills[[:space:]]|^dev-skills[[:space:]]" >/dev/null \
            || { echo "dev-skills may already be installed in Codex (or its plugin list is unreadable); remove it first" >&2; exit 1; } ;;
-  agy) list="$(agy plugin list 2>/dev/null)" && [ -n "$list" ] && ! printf '%s\n' "$list" | grep -q "^- dev-skills " \
+  agy) list="$(agy plugin list 2>/dev/null)" && ! printf '%s\n' "$list" | grep "^- dev-skills " >/dev/null \
          || { echo "dev-skills may already be installed in Antigravity (or its plugin list is unreadable); remove it first" >&2; exit 1; } ;;
 esac
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/smoke matrix.XXXXXX")" && [ -d "$WORK" ] || { echo "cannot create a temporary folder" >&2; exit 1; }
@@ -109,7 +110,7 @@ Then stop. Do not commit, push or change any other file."
 cd "$FIX" || exit 1
 session_rc=0
 case "$TOOL" in
-  claude) claude -p --plugin-dir "$CHECKOUT" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 || session_rc=$? ;;
+  claude) claude -p --plugin-dir "$CHECKOUT" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null || session_rc=$? ;;
   agy) agy -p "$PROMPT" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
 esac
@@ -120,7 +121,8 @@ if [ "$session_rc" = 0 ]; then echo "ok   the session exited 0"
 else echo "FAIL the session exited $session_rc"; fails=$((fails + 1)); fi
 check_rc() {
   local name="$1" got
-  got="$(tr -d '[:space:]' < "$OUT/$name.rc" 2>/dev/null)"
+  got=""   # only a plain file the session wrote counts; a link or a pipe does not
+  if [ -f "$OUT/$name.rc" ] && [ ! -L "$OUT/$name.rc" ]; then got="$(head -c 16 -- "$OUT/$name.rc" | tr -d '[:space:]')"; fi
   if [ "$got" = 0 ]; then echo "ok   $name"; else echo "FAIL $name (exit code: ${got:-none written})"; fails=$((fails + 1)); fi
 }
 check_rc check
