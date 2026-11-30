@@ -58,14 +58,17 @@ trap 'exit 143' TERM
 # hooksPath or filter driver runs; the files are the commit's, with only git's built-in attribute
 # conversions applied. The clone's own config
 # turns hooks off and checks symlinks out as plain files, for codex's git calls too.
-git_isolated() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
+# GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT outrank every config file, so they go too.
+git_isolated() {
+  env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"
+}
 git_isolated clone --quiet --shared --no-checkout --template= \
     -c core.hooksPath=/dev/null -c core.symlinks=false -- "$TOP" "$WT/tree" \
-  && git_isolated -C "$WT/tree" checkout --quiet --detach "$HEAD_SHA" \
+  && git_isolated -C "$WT/tree" -c core.hooksPath=/dev/null -c core.symlinks=false checkout --quiet --detach "$HEAD_SHA" \
   || { echo "CANNOT CHECK OUT $HEAD_SHA — stop"; exit 1; }
 
 rc=0
-( cd "$WT/tree" && codex review --base "$BASE_SHA" -c sandbox_mode='"read-only"' \
+( cd "$WT/tree" && unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT && codex review --base "$BASE_SHA" -c sandbox_mode='"read-only"' \
     -c "model=\"$slug\"" -c "model_reasoning_effort=\"$effort\"" ) > "$PART" 2> "$LOG" < /dev/null || rc=$?
 # A completed pass has an answer: some text that is not whitespace.
 if [ "$rc" = 0 ] && grep -q '[^[:space:]]' "$PART" 2>/dev/null; then

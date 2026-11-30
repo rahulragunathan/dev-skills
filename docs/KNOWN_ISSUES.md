@@ -108,9 +108,8 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
   Source: gpt-6.2-sol:high (sol-c2-5, sol-c2-18).
 - Interrupting `codex-review.sh` does not stop the reviewer it started; the clone waits for it.
   Source: gpt-6.2-sol:high (sol-p2-c1-11).
-- `codex-review.sh`: an inherited `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_COUNT` can turn symlinks
-  back on, since the checkout's own `-c` moved to the clone in pass 2; `mv` can still move an
-  answer into a folder that appears at the last moment. `red-check.sh` takes `new-tests/.` as a
+- `codex-review.sh`: `mv` can still move an answer into a folder that appears at the last
+  moment. `red-check.sh` takes `new-tests/.` as a
   file and resolves a bare `--python` from the audit tree. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 3).
 
@@ -413,8 +412,8 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The Claude Code route loads the live checkout, so files git ignores there, and edits after the
   check, reach the session. Source: gpt-6.2-sol:high (sol-p2-c1-3).
 - The branch check accepts a ref ending in `refs/heads/<branch>`; the Codex route installs a
-  branch that can move after the check; the list match misses a bare `<plugin>@<plugin>`
-  line; the result reader reads 16 bytes and can follow a replaced file. Source:
+  branch that can move after the check; the result reader reads 16 bytes and can follow a
+  replaced file. Source:
   gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce

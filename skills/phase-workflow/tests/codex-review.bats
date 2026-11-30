@@ -146,3 +146,17 @@ review() {
   [ "$status" -eq 1 ] || false
   [ ! -e "$TEST_TMP/out.txt" ]
 }
+
+@test "codex review: git config from the environment cannot make a symlink live again" {
+  # Fails if GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT, which outrank the clone's own config,
+  # turn core.symlinks back on for the review checkout.
+  printf 'secret\n' > "$TEST_TMP/outside.txt"
+  ln -s "$TEST_TMP/outside.txt" link.txt; git add link.txt; git commit -qm link
+  printf '#!/bin/sh\nif [ -L link.txt ]; then echo LIVE-LINK; elif [ -f link.txt ]; then echo inert; else echo MISSING; fi >> "%s/link-state"\necho "No findings."\n' "$TEST_TMP" > "$TEST_TMP/bin/codex"
+  GIT_CONFIG_PARAMETERS="'core.symlinks=true'" run bash "$SCRIPT" --base "$BASE" --head "$(git rev-parse HEAD)" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.symlinks GIT_CONFIG_VALUE_0=true \
+    run bash "$SCRIPT" --base "$BASE" --head "$(git rev-parse HEAD)" --model gpt-x:high --out "$TEST_TMP/out.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/link-state")" = "$(printf 'inert\ninert')" ]
+}

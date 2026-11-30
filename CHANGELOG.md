@@ -44,7 +44,7 @@ here — the plugin manifest's version is the only record of them.
 - `red-check.sh` takes `--python` for a project whose environment is not `.venv`, and refuses a
   `--test-path` that leaves the audit tree, by `..` or through a symlink at the base.
 - `codex-review.sh` resolves both commits once, in the source repository, runs no hooks, checks
-  symlinks out as plain files, refuses a folder as `--out`, clears an old answer before any
+  symlinks out as plain files whatever git config the environment carries, refuses a folder as `--out`, clears an old answer before any
   check, and counts a blank answer as a failed pass.
 - The review loops send Codex its prompt on stdin, refuse a rung that is not a model name or a
   rung file missing a reviewer's line, and clear an attempt's files before any check. Discovery
