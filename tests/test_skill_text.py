@@ -995,9 +995,6 @@ class SkillDirTest(unittest.TestCase):
                 failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
             self.assertEqual(failures, [])
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Utf8StdioTest(unittest.TestCase):
     def test_every_copy_of_utf8_stdio_is_the_same(self):
@@ -1010,3 +1007,7 @@ class Utf8StdioTest(unittest.TestCase):
                 bodies[module.relative_to(ROOT).as_posix()] = m.group(0).rstrip()
         self.assertGreaterEqual(len(bodies), 6, bodies.keys())
         self.assertEqual(len(set(bodies.values())), 1, sorted(bodies))
+
+
+if __name__ == "__main__":
+    unittest.main()

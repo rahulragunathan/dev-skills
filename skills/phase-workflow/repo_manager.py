@@ -208,7 +208,7 @@ def host_of(url: str) -> str:
 def azure_identity(url: str) -> str:
     """org/project/repo from an Azure DevOps clone URL, decoded; Refused for any other host."""
     url = url.strip()
-    scp = re.fullmatch(r"[^@/]+@ssh\.dev\.azure\.com:v3/([^/]+)/([^/]+)/([^/]+?)/?", url)
+    scp = re.fullmatch(r"[^@/]+@(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com):v3/([^/]+)/([^/]+)/([^/]+?)/?", url)
     if scp:
         parts = list(scp.groups())
     else:
@@ -328,8 +328,9 @@ class AzureDevOps:
 
     def pr_view(self, pr: str, fields: list[str]) -> list[str]:
         data = self.pull_request(pr)
-        if "headRefOid" in fields:
-            # lastMergeSourceCommit can lag a push, so it must agree with the branch tip.
+        if "headRefOid" in fields and data.get("status") == "active":
+            # lastMergeSourceCommit can lag a push, so it must agree with the branch tip. A
+            # closed PR's head is settled, and cleanup may already have deleted its branch.
             deadline = time.monotonic() + self.settle_seconds
             while True:
                 head = head_of(data)
@@ -435,6 +436,10 @@ class AzureDevOps:
         if data.get("status") != "active":
             return [self.STATES.get(data.get("status"), str(data.get("status"))), head, "none", "1"]
         if data.get("completionQueueTime"):
+            # completionQueueTime stays set after a completion fails, so mergeStatus decides.
+            if data.get("mergeStatus") in ("conflicts", "failure", "rejectedByPolicy"):
+                print(f"the last completion failed: {data.get('mergeStatus')}", file=sys.stderr)
+                return ["OPEN", head, "none", "1"]
             return ["OPEN", head, "completing", "0"]  # a completion is already in flight
         waiting, stopped = self.policy_state(pr)
         if waiting or stopped:
@@ -498,8 +503,8 @@ def read_record(path: str) -> str:
     try:
         with open(path, encoding="utf-8") as f:
             record = f.read().rstrip("\n")
-    except OSError as exc:
-        raise Refused(f"cannot read the review record: {exc}") from None
+    except (OSError, ValueError) as exc:   # ValueError: not UTF-8
+        raise Refused(f"cannot read {path}: {exc}") from None
     if not record.strip():
         raise Refused("the review record is empty")
     return record
@@ -510,7 +515,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("operation", choices=["host", "repo-identity", "repo-id", "default-branch", "merge-methods",
                                           "pr-create", "pr-view", "pr-ready", "pr-checks",
                                           "pr-merge", "pr-publish-record"])
-    ap.add_argument("--host", choices=["github", "azure"], default="github")
+    ap.add_argument("--host", choices=["github", "azure", ""], default="github")
     ap.add_argument("--repo")
     ap.add_argument("--repo-id")
     ap.add_argument("--pr")
@@ -528,6 +533,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--wait-seconds", type=float, default=1800,
                     help="Azure DevOps pr-checks: how long to wait for pending policies")
     args = ap.parse_args(argv)
+    # A GitHub phase records an empty REPO_ID, and an older record no HOST at all.
+    args.host = args.host or "github"
+    args.repo_id = args.repo_id or None
     # Values that reach a host CLI as arguments are checked here, so none can pass for a flag.
     if args.pr is not None and not re.fullmatch(r"[1-9][0-9]*", args.pr):
         ap.error("--pr must be a PR number")

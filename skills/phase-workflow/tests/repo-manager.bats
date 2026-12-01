@@ -488,3 +488,56 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *$'\nHOST=github\nREPO=owner/name\nREPO_ID=\nDEFAULT_BRANCH=main\nMERGE_METHOD=rebase'* ]]
 }
+
+# --- from /code-review high ---------------------------------------------------------------------
+
+@test "an empty --host and --repo-id, as a GitHub phase records them, mean GitHub" {
+  # Fails if the documented call with the recorded values (REPO_ID empty, HOST absent in an
+  # older record) stops at a usage error on GitHub.
+  FAKE_GH_OUT='{"headRefOid":"abc"}' run python3 -I -X utf8 "$RM_PY" pr-view --host "" --repo owner/name --repo-id "" --pr 7 --fields headRefOid
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = abc ]
+}
+
+@test "azure pr-view: a closed PR's head is read without its deleted branch" {
+  # Fails if the head of a completed PR must still match a branch tip, which branch cleanup
+  # has removed, so a rerun of the release tag or the cleanup stops.
+  azure_fixture
+  git -C "$WORK" push -q "$BARE" ":feature/x"
+  FAKE_AZ_PR="${FAKE_AZ_PR/\"active\"/\"completed\"}" \
+    rm_az pr-view --repo-id "$GUID" --pr 7 --fields state,headRefOid --settle-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "$(printf 'MERGED\t%s' "$TIP")" ]
+}
+
+@test "azure pr-merge: a completion that failed (conflicts) is a stop, not a merge in flight" {
+  # Fails if a PR left active with completionQueueTime after its merge failed is reported as
+  # completing forever, so a rerun never completes it again.
+  azure_fixture
+  FAKE_AZ_PR="${FAKE_AZ_PR/\"isDraft\":true/\"isDraft\":false,\"completionQueueTime\":\"2026-12-01T00:00:00Z\",\"mergeStatus\":\"conflicts\"}" \
+    rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"$(printf 'OPEN\t%s\tnone\t1' "$TIP")"* ]] || false
+  [[ "$output" == *conflicts* ]] || false
+  FAKE_AZ_PR="${FAKE_AZ_PR/\"isDraft\":true/\"isDraft\":false,\"completionQueueTime\":\"2026-12-01T00:00:00Z\",\"mergeStatus\":\"queued\"}" \
+    rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 0
+  [[ "$output" == *"$(printf 'OPEN\t%s\tcompleting\t0' "$TIP")"* ]]
+}
+
+@test "azure repo-identity: the legacy vs-ssh.visualstudio.com form is recognised" {
+  # Fails if a clone made with the older SSH host is refused at phase start.
+  azure_fixture
+  git remote set-url origin "contoso@vs-ssh.visualstudio.com:v3/contoso/Example%20Project/web%20app"
+  rm_az repo-identity
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "contoso/Example Project/web app" ]
+}
+
+@test "a record file that is not UTF-8 is refused with a reason, not a traceback" {
+  # Fails if a cp1252 record escapes as a Python traceback instead of one reason line.
+  printf 'caf\xe9\n' > "$TEST_TMP/record.md"
+  rm_gh pr-publish-record --pr 7 --gate-sha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --record-file "$TEST_TMP/record.md"
+  [ "$status" -eq 1 ] || false
+  [[ "$output" != *Traceback* ]] || false
+  [ ! -e "$TEST_TMP/gh-calls" ]
+}

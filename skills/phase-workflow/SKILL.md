@@ -101,7 +101,7 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
    Body ends with one line naming the tool that ran the phase, such as
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)`, or the same line naming
-   Codex or Antigravity. The review record that replaces the body at the gate ends with it too.
+   Codex or Antigravity. The review record published at the gate ends with it too.
 
 3. **Record exactly one allowed merge method at phase start.** The preflight selects `squash`, then `rebase`, then `merge`, taking the first allowed method. Persist `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `HOST`, `REPO`, `REPO_ID`, `DEFAULT_BRANCH`, `PHASE_BRANCH` and that selection in **`docs/PHASE_RECORD.md`**, committed on the new branch before its first push — that file is the phase record, linked from `ROADMAP.md` where the repository has one, and it holds the phase in flight only. Overwrite it at each phase start rather than appending: one record per phase accumulating is the phase ledger the roadmap rules forbid. When no phase is in flight its body is the single line `No phase in flight.`, so the pointer never dangles. The phase's last commit puts that line back (§3 step 7), so the default branch carries it between phases, and §4 reads the recorded values from that commit's parent. Preserve that record across sessions. If the user specifies another method, verify it is allowed before selecting it. Later checks do not replace this record. At the merge, pass the recorded method to `merge.sh` as `--merge-method`. A disabled method ends the merge attempt; do not silently substitute one. Repo rules and required reviews still apply.
 

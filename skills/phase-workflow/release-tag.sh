@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
     --tag) val "${2-}"; TAG="$2"; shift 2 ;;
     --origin-url) val "${2-}"; ORIGIN_URL="$2"; shift 2 ;;
     --origin-push-url) val "${2-}"; ORIGIN_PUSH_URL="$2"; shift 2 ;;
-    --host) val "${2-}"; HOST="$2"; shift 2 ;;
+    --host) [ $# -ge 2 ] || usage; case "$2" in -*) usage ;; esac; HOST="${2:-github}"; shift 2 ;;   # empty in an older record
     --repo-id) [ $# -ge 2 ] || usage; case "$2" in -*) usage ;; esac; REPO_ID="$2"; shift 2 ;;   # empty on GitHub
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
