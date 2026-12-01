@@ -65,9 +65,10 @@ rm_gh() { run python3 -I -X utf8 "$RM_PY" "$1" --host github --repo owner/name "
 }
 
 @test "github pr-view: a failed gh call fails the operation" {
-  # Fails if gh's failure is passed on as an empty answer.
-  FAKE_GH_RC=1 rm_gh pr-view --pr 7 --fields headRefOid
-  [ "$status" -eq 1 ]
+  # Fails if gh's exit code is ignored: here gh prints a well-formed answer and still fails.
+  FAKE_GH_RC=1 FAKE_GH_OUT='{"headRefOid":"abc"}' rm_gh pr-view --pr 7 --fields headRefOid
+  [ "$status" -eq 1 ] || false
+  [[ "$output" != *abc* ]]
 }
 
 @test "github pr-merge: merges pinned to the approved head, then reports state, head and queue" {
