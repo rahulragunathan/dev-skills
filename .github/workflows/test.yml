@@ -29,7 +29,8 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           dir="$(dirname "$(command -v python)")"
-          cp "$dir/python.exe" "$dir/python3.exe"
+          [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
+          [ "$(command -v python3)" = "$dir/python3" ] || { echo "python3 is not setup-python's"; exit 1; }
           python3 -c "import sys; assert sys.version_info >= (3, 9)"
       - name: Install bats 1.14.0
         run: |

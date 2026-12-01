@@ -955,8 +955,10 @@ def flaky(path, flags, *a, **kw):
     if flags & os.O_EXCL:
         opened.append(pathlib.Path(path))
         if len(opened) == 2:
-            # Another writer replaces the first file, then this init fails.
-            os.unlink(opened[0]); opened[0].write_text('THEIRS\n')
+            # Another writer replaces the first file, then this init fails. The original is
+            # moved aside, not deleted, so Linux cannot hand its inode to the replacement.
+            os.rename(opened[0], opened[0].with_name('moved-aside'))
+            opened[0].write_text('THEIRS\n')
             raise OSError('injected failure on the second file')
     return REAL(path, flags, *a, **kw)
 m.os.open = flaky
@@ -1472,7 +1474,7 @@ PY
   NEW="$TEST_TMP/umask/docs"
   run bash -c 'umask 0002; python3 "$1" init --docs "$2"' _ "$RM" "$NEW"
   [ "$status" -eq 0 ] || false
-  [ "$(stat -f %Lp "$NEW/ROADMAP.md")" = 664 ]
+  [ "$(python3 -I -c 'import os, sys; print(format(os.stat(sys.argv[1]).st_mode & 0o777, "o"))' "$NEW/ROADMAP.md")" = 664 ]
 }
 
 # --- ENH-34: what the templates show must pass when filled in -----------------
