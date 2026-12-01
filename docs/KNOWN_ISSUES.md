@@ -625,6 +625,10 @@ Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
   hosts in the scp form, a repository whose name ends in `.git`, and a branch name with `+`.
 - The step scripts split tab-separated fields with `IFS=$'\t' read`, which merges two tabs, so
   an empty field in the middle shifts the rest.
+- Project and policy lists stop at a page shorter than the page size, and follow no
+  continuation token, so a short page with more after it hides the rest.
+- `pr-view` maps a completed PR with no merge commit yet to `MERGED`; `release-tag.sh` then
+  stops without tagging, and resuming at §4 step 5 repeats until the commit appears.
 
 ### Steps To Reproduce
 
