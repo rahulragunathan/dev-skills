@@ -29,11 +29,13 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import fnmatch
 import os
 import tempfile
 import shutil
 import pathlib
+import posixpath
 import re
 import sys
 import signal
@@ -75,6 +77,22 @@ SECRET_NAMES = ("*.env", "*.env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.crt",
 # Each index section and the table header it must hold, so blank files never pass.
 SECTIONS = {"KI": "## Known Issues", "ENH": "## Enhancements", "UNK": "## Open Questions"}
 
+
+@contextlib.contextmanager
+def signals_held(signals):
+    """Hold the given signals until the block ends, then restore the caller's own mask.
+
+    Windows has no signal mask, so there the block runs unguarded: a Ctrl+C can land mid-step,
+    as it can in any Windows program, and the rollback still runs.
+    """
+    if not hasattr(signal, "pthread_sigmask"):
+        yield
+        return
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 def spelled(value: str | None) -> str | None:
     """The current spelling of a rating, so the old one compares and sorts as the new."""
@@ -488,7 +506,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
                     continue
                 try:
                     path = (docs / ref.target).resolve()
-                    named = os.path.normpath(os.path.join(docs.name, ref.target))
+                    named = posixpath.normpath(posixpath.join(docs.name, ref.target))
                     if not path.is_relative_to(docs.parent):
                         findings.append(f"  {eid}: cited path outside repository: {ref.target}")
                     elif not path.exists():
@@ -695,12 +713,9 @@ def install_documents(docs: pathlib.Path, proposed: dict[str, bytes],
             (recovery / name).write_bytes(body)
             shutil.copymode(docs / name, recovery / name)
         for name in proposed:
-            mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-            try:
+            with signals_held(signals):
                 replace_from(recovery / name, docs / name, must_hold=expected[name])
                 landed[name] = proposed[name]
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     except BaseException as exc:
         rolling_back = True
         if isinstance(exc, Changed) and not landed:
@@ -778,11 +793,8 @@ def cmd_init(docs: pathlib.Path) -> int:
         # Signals wait while a folder or file is made and recorded, so nothing
         # exists on disk that the rollback does not know about. The caller's
         # own mask is restored afterwards, not cleared.
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-        try:
+        with signals_held(signals):
             step()
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
     def make_folder(folder):
         try:

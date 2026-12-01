@@ -42,6 +42,9 @@ jobs:
           git config --global user.name "CI"
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
+          # The test repositories compare bytes; Git for Windows' default CRLF conversion would
+          # rewrite their files on checkout.
+          git config --global core.autocrlf false
       - name: Unit tests
         run: python3 -X utf8 -m unittest discover tests
       - name: phase-workflow and project-docs suites

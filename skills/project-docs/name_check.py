@@ -20,6 +20,7 @@ import collections
 import fnmatch
 import os
 import pathlib
+import posixpath
 import re
 import shutil
 import subprocess
@@ -118,6 +119,16 @@ class Repo:
         full = os.path.realpath(os.path.join(self.root, rel))
         return full == str(self.root) or full.startswith(str(self.root) + os.sep)
 
+    def through_symlink(self, rel: str) -> bool:
+        """True when the path, or any folder on the way to it from the root, is a symlink.
+        Compared part by part, not by realpath, which on Windows also expands short names."""
+        path = self.root
+        for part in rel.split("/"):
+            path = path / part
+            if path.is_symlink():
+                return True
+        return False
+
     def present(self, rel: str) -> bool:
         """Inside the root and on disk; a symlink counts without being followed."""
         return self.inside(rel) and os.path.lexists(os.path.join(self.root, rel))
@@ -137,7 +148,7 @@ class Repo:
         # can fail too, on a folder without search permission.
         try:
             if (not self.inside(rel) or credential_shaped(rel)
-                    or os.path.realpath(path) != os.path.abspath(path) or not path.is_file()):
+                    or self.through_symlink(rel) or not path.is_file()):
                 return None
             data = path.read_bytes()
         except OSError:
@@ -249,17 +260,17 @@ def locate(repo: Repo, token: str | None, doc_dir: str) -> str | None:
     if not token:
         return None
     if token.startswith(ROOTED):
-        return os.path.normpath(token[len(ROOTED):])
+        return posixpath.normpath(token[len(ROOTED):])
     if token.startswith(SKILLED):
         # A path that climbs out of the repository is returned as it is, so it is reported missing.
-        return os.path.normpath(os.path.join(doc_dir, token[len(SKILLED):]))
+        return posixpath.normpath(posixpath.join(doc_dir, token[len(SKILLED):]))
     first = token.split("/", 1)[0]
-    from_doc = os.path.normpath(os.path.join(doc_dir, token))
-    if first in (".", "..") or repo.present(os.path.join(doc_dir, first)):
+    from_doc = posixpath.normpath(posixpath.join(doc_dir, token))
+    if first in (".", "..") or repo.present(posixpath.join(doc_dir, first)):
         if repo.present(from_doc) or first not in repo.tops:
             return from_doc
     if first in repo.tops:
-        return os.path.normpath(token)
+        return posixpath.normpath(token)
     return None
 
 
@@ -270,7 +281,7 @@ def label_key(label: str) -> str:
 
 def check_doc(repo: Repo, rel: str) -> list[Finding]:
     findings: list[Finding] = []
-    doc_dir = os.path.dirname(rel)
+    doc_dir = posixpath.dirname(rel)
     ignored: set[str] = set()
     lines = visible_lines(repo.text(rel) or "")
     # Matched on the blanked line, so brackets inside code spans are ignored, but read from
@@ -401,7 +412,7 @@ def check_link(repo, target, rel, doc_dir) -> list[tuple]:
     path = path.split("?", 1)[0]
     # A leading / is resolved from the repository root, as GitHub does.
     base = "" if path.startswith("/") else doc_dir
-    full = os.path.normpath(os.path.join(base, path.lstrip("/"))) if path else rel
+    full = posixpath.normpath(posixpath.join(base, path.lstrip("/"))) if path else rel
     if not repo.inside(full):
         return [("link", target, "outside the repository")]
     if not repo.present(full):
@@ -432,7 +443,7 @@ def main() -> int:
     except NotARepo as exc:
         print(exc, file=sys.stderr)
         return 2
-    named = [os.path.normpath(f) for f in args.files]
+    named = [posixpath.normpath(f.replace(os.sep, "/")) for f in args.files]
     unknown = [f for f in named if f not in repo.tracked or not f.endswith(".md")]
     if unknown:
         print(f"not a tracked Markdown file: {', '.join(unknown)}", file=sys.stderr)
