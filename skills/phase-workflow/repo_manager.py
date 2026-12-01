@@ -72,13 +72,27 @@ def utf8_stdio() -> None:
 AZ_TOKEN = re.compile(r"[A-Za-z0-9._:/=@+~,-]+")
 
 
+def find_program(name: str) -> str | None:
+    """The program's absolute path, from absolute PATH entries only. On Windows, shutil.which()
+    also searches the current folder (Python 3.9 to 3.11 always), so a program planted in the
+    repository could stand in for the host CLI."""
+    folders = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and os.path.isabs(d)]
+    if os.name != "nt":
+        return shutil.which(name, path=os.pathsep.join(folders))
+    exts = [""] + [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
+    for folder in folders:
+        for ext in exts if not os.path.splitext(name)[1] else [""]:
+            candidate = os.path.join(folder, name + ext)
+            if (ext or os.path.splitext(name)[1]) and os.path.isfile(candidate):
+                return candidate
+    return None
+
+
 def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> str:
     """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd."""
-    # An explicit PATH: on Windows, which() with none searches the current folder first, so a
-    # program planted in the repository could stand in for the host CLI.
-    exe = shutil.which(argv[0], path=os.environ.get("PATH", os.defpath))
+    exe = find_program(argv[0])
     if exe is None:
-        raise Refused(f"{argv[0]} is not installed or not on PATH")
+        raise Refused(f"{argv[0]} is not installed or not on an absolute PATH entry")
     command: list[str] | str = [exe, *argv[1:]]
     if exe.lower().endswith((".cmd", ".bat")):
         # Windows runs a .cmd only through cmd.exe, which re-parses the line; so every
@@ -86,16 +100,20 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
         if bad:
             raise Refused(f"refusing to pass {bad[0]!r} to {argv[0]} through cmd.exe")
-        system_cmd = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")
+        if any(c in exe for c in '%!^&"'):   # cmd.exe would expand them inside the quotes too
+            raise Refused(f"refusing to run {exe} through cmd.exe: its path holds a character cmd.exe expands")
+        system_cmd = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "cmd.exe")
         command = f'"{system_cmd}" /d /s /c ""{exe}" {" ".join(argv[1:])}"'
     # Bytes, not text: in text mode Windows would turn each \n of stdin into \r\n.
     done = subprocess.run(command, input=None if stdin is None else stdin.encode("utf-8"),
                           capture_output=True, cwd=cwd)
     out = done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     if done.returncode != 0:
-        # Both streams: gh pr checks, for one, names the failed check on stdout.
+        # Both streams: gh pr checks, for one, names the failed check on stdout. A URL keeps
+        # its host and path but loses its query, which can carry a short-lived token.
         detail = "\n".join(s for s in (done.stderr.decode("utf-8", errors="replace").strip(),
                                          out.strip()) if s) or f"exit {done.returncode}"
+        detail = re.sub(r"(https?://[^\s?#]+)[?#]\S*", r"\1", detail)
         raise Refused(f"{' '.join(argv[:2])} failed: {detail}")
     return out
 
@@ -327,8 +345,8 @@ class AzureDevOps:
         # The effective policies for the branch, including those set on the project or a branch
         # prefix, which the per-branch policy list leaves out.
         policies = self.invoke("GET", "policyConfigurations", query={
-            "repositoryId": repo["id"], "refName": repo["defaultBranch"]},
-            project=repo["project"]["id"]).get("value", [])
+            "repositoryId": repo["id"], "refName": repo["defaultBranch"],
+            "policyType": self.MERGE_STRATEGY_TYPE}, project=repo["project"]["id"]).get("value", [])
         strategies = [self.strategy_settings(p.get("settings") or {}) for p in policies
                       if p.get("isEnabled") is True and p.get("isBlocking") is True
                       and (p.get("type") or {}).get("id") == self.MERGE_STRATEGY_TYPE]
@@ -344,8 +362,10 @@ class AzureDevOps:
         """A merge-strategy policy's settings; the older form has only useSquashMerge."""
         if any(k.startswith("allow") for k in settings):
             return settings
-        squash = settings.get("useSquashMerge") is True
-        return {"allowSquash": squash, "allowNoFastForward": not squash}
+        if isinstance(settings.get("useSquashMerge"), bool):
+            squash = settings["useSquashMerge"]
+            return {"allowSquash": squash, "allowNoFastForward": not squash}
+        return {}   # nothing recognised: the policy allows no method this script can name
 
     def pull_request(self, pr: str) -> dict:
         data = self.az("repos", "pr", "show", "--id", pr)
@@ -425,13 +445,18 @@ class AzureDevOps:
         self.pull_request(pr)
         self.az("repos", "pr", "update", "--id", pr, "--draft", "false")
 
-    # Policies a machine settles: worth waiting for. Any other pending policy needs a person.
-    AUTOMATED = ("Build", "Status")
+    # Policies a machine settles, by type id (Build, Status) and by name: worth waiting for
+    # while queued. Any other queued policy needs a person; a running one is waited on.
+    AUTOMATED = {"0609b952-1397-4640-95ec-e00a01b2c241", "cbdc66da-9728-4af8-aada-9a5a32e4a226",
+                 "Build", "Status"}
 
-    def policy_state(self, pr: str) -> tuple[list[str], list[str]]:
-        """The enabled, blocking policies still pending, and those that stop the merge."""
-        waiting, stopped = [], []
+    def policy_state(self, pr: str) -> tuple[list[str], list[str], list[str]]:
+        """The enabled, blocking policies still pending (all, and those needing a person), and
+        those that stop the merge."""
+        waiting, people, stopped = [], [], []
         evaluations = self.az("repos", "pr", "policy", "list", "--id", pr)
+        if not isinstance(evaluations, list):
+            raise Refused("az did not return the PR's policy evaluations")
         self.blocking_policies = sum(1 for e in evaluations
                                      if (e.get("configuration") or {}).get("isBlocking") is True
                                      and (e.get("configuration") or {}).get("isEnabled") is True)
@@ -445,17 +470,20 @@ class AzureDevOps:
                 continue
             if status in ("queued", "running"):
                 waiting.append(name)
+                kind = {(conf.get("type") or {}).get("id"), name}
+                if status == "queued" and not kind & self.AUTOMATED:
+                    people.append(name)
             elif status in ("rejected", "broken"):
                 stopped.append(f"REJECTED {name}")
             else:
                 stopped.append(f"UNKNOWN STATE {status!r} for {name}")
-        return waiting, stopped
+        return waiting, people, stopped
 
-    def pr_checks(self, pr: str, wait_seconds: float) -> None:
+    def pr_checks(self, pr: str, wait_seconds: float, poll_seconds: float = 30) -> None:
         self.pull_request(pr)
         deadline = time.monotonic() + wait_seconds
         while True:
-            waiting, stopped = self.policy_state(pr)
+            waiting, people, stopped = self.policy_state(pr)
             if stopped:
                 raise Refused("; ".join(stopped))
             if not waiting:
@@ -463,36 +491,39 @@ class AzureDevOps:
                     # Not the same as passing: the repository's requirements say whether that is right.
                     print("no blocking branch policy on this PR", file=sys.stderr)
                 return
-            people = [w for w in waiting if w not in self.AUTOMATED]
             remaining = deadline - time.monotonic()
             if people or remaining <= 0:
                 raise Refused(f"WAITING ON {', '.join(people or waiting)}")
-            time.sleep(min(30, remaining))
+            time.sleep(min(poll_seconds, remaining))
 
     @staticmethod
     def check_target(data: dict, base: str) -> None:
         if strip_heads(data.get("targetRefName") or "") != base:
             raise Refused(f"the PR targets {data.get('targetRefName')}, not {base}")
 
-    def pr_merge(self, pr: str, method: str, approved_sha: str, base: str) -> list[str]:
+    def pr_merge(self, pr: str, method: str, approved_sha: str, base: str,
+                 poll_seconds: float = 5) -> list[str]:
         if method not in self.STRATEGY:
             raise Refused(f"Azure DevOps {method} is not used: it rewrites the source branch")
         data = self.pull_request(pr)
         head = head_of(data)
         self.check_target(data, base)
         if data.get("status") != "active" or self.in_flight(data):
-            return self.outcome(data, 0)                 # a rerun after a lost response
+            # A rerun after a lost response: completed, or already completing, is success.
+            done = data.get("status") == "completed" or self.in_flight(data)
+            return self.outcome(data, 0 if done else 1)
         if data.get("mergeStatus") in self.FAILED:
             # completionQueueTime stays set after a completion fails; with the blocker gone,
             # the policies below decide whether to complete again.
             print(f"the last completion failed ({data.get('mergeStatus')}); trying again",
                   file=sys.stderr)
-        waiting, stopped = self.policy_state(pr)
+        waiting, _, stopped = self.policy_state(pr)
         if waiting or stopped:
             print("; ".join(stopped + [f"WAITING ON {w}" for w in waiting]), file=sys.stderr)
             return ["OPEN", head, "policy", "1"]
         if head != approved_sha:
             return ["OPEN", head, "none", "1"]
+        before = (data.get("completionQueueTime"), data.get("mergeStatus"))
         rc = 0
         try:
             # Azure DevOps refuses the completion when lastMergeSourceCommit is not the head:
@@ -508,9 +539,13 @@ class AzureDevOps:
         deadline = time.monotonic() + self.settle_seconds
         while True:
             data = self.pull_request(pr)
-            if not self.in_flight(data) or time.monotonic() >= deadline:
+            # After an accepted request, a read that still shows the PR as it was before is
+            # stale, not an answer: keep reading until it changes or the time is up.
+            stale = rc == 0 and data.get("status") == "active" and (
+                data.get("completionQueueTime"), data.get("mergeStatus")) == before
+            if (not stale and not self.in_flight(data)) or time.monotonic() >= deadline:
                 break
-            time.sleep(5)
+            time.sleep(poll_seconds)
         self.check_target(data, base)
         return self.outcome(data, rc)
 
@@ -529,7 +564,10 @@ class AzureDevOps:
         if data.get("status") == "active" and data.get("mergeStatus") in self.FAILED:
             print(f"the completion failed: {data.get('mergeStatus')}", file=sys.stderr)
             return ["OPEN", head, "none", "1"]
-        return [self.STATES.get(data.get("status"), str(data.get("status"))), head, "none", str(rc)]
+        state = self.STATES.get(data.get("status"))
+        if state is None:
+            raise Refused(f"unknown PR status: {data.get('status')!r}")
+        return [state, head, "none", str(rc if state != "CLOSED" else 1)]
 
     MARKER = "<!-- phase-workflow review record -->"
 
@@ -537,16 +575,15 @@ class AzureDevOps:
         route = self.route(self.pull_request(pr), pr)
         content = f"{self.MARKER}\nReview record for {gate_sha}.\n\n{record}\n"
         threads = self.invoke("GET", "pullRequestThreads", **route).get("value", [])
-        mine = [th for th in threads if not th.get("isDeleted")
+        # Only a closed record thread is updated. One someone reopened is a discussion, left
+        # as it is; the record then goes in a new closed thread.
+        mine = [th for th in threads if not th.get("isDeleted") and th.get("status") == "closed"
                 and not (th.get("comments") or [{}])[0].get("isDeleted")
                 and ((th.get("comments") or [{}])[0].get("content") or "").startswith(self.MARKER)]
         if mine:
             comment = mine[0]["comments"][0]
             self.invoke("PATCH", "pullRequestThreadComments", {"content": content},
                         **route, threadId=mine[0]["id"], commentId=comment["id"])
-            # Someone may have reopened it; closed, a comment-resolution policy never waits on it.
-            self.invoke("PATCH", "pullRequestThreads", {"status": "closed"},
-                        **route, threadId=mine[0]["id"])
         else:
             # Closed from the start, so a comment-resolution policy never waits on it.
             self.invoke("POST", "pullRequestThreads",
@@ -596,6 +633,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
                     help="Azure DevOps: how long a PR head may lag its branch tip")
     ap.add_argument("--wait-seconds", type=float, default=1800,
                     help="Azure DevOps pr-checks: how long to wait for pending policies")
+    ap.add_argument("--poll-seconds", type=float, default=None,
+                    help="Azure DevOps: the pause between reads (default 30 for checks, 5 for merge)")
     args = ap.parse_args(argv)
     # A GitHub phase records an empty REPO_ID, and an older record no HOST at all.
     args.host = args.host or "github"
@@ -620,7 +659,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     if args.host == "azure" and op == "pr-merge":
         required.append("base")         # the target branch is checked before completion
     if args.host == "github" and args.repo is not None and not re.fullmatch(
-            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo) or (args.repo or "").startswith(("-", ".")):
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*/(?!\.\.?$)[A-Za-z0-9_.-]+", args.repo):
         ap.error("--repo must be owner/name on GitHub")
     if args.repo_id is not None and not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.repo_id):
         ap.error("--repo-id must be a repository GUID")
@@ -662,11 +701,18 @@ def main(argv: list[str]) -> int:
         elif op == "pr-ready":
             host.pr_ready(args.pr)
         elif op == "pr-checks":
-            host.pr_checks(args.pr, args.wait_seconds)
+            if args.host == "github":
+                host.pr_checks(args.pr, args.wait_seconds)
+            else:
+                host.pr_checks(args.pr, args.wait_seconds, args.poll_seconds or 30)
         elif op == "pr-merge":
             if args.method not in METHODS:
                 raise Refused(f"unknown merge method: {args.method}")
-            print("\t".join(host.pr_merge(args.pr, args.method, args.approved_sha, args.base)))
+            if args.host == "github":
+                print("\t".join(host.pr_merge(args.pr, args.method, args.approved_sha, args.base)))
+            else:
+                print("\t".join(host.pr_merge(args.pr, args.method, args.approved_sha, args.base,
+                                               args.poll_seconds or 5)))
         elif op == "pr-publish-record":
             host.pr_publish_record(args.pr, args.gate_sha, read_record(args.record_file))
     except (Refused, KeyError, TypeError) as exc:

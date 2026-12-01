@@ -504,8 +504,8 @@ Six Windows cases the 2.7.0 work left open:
 - `roadmap.py` checks a resolved citation path written with backslashes against a credential
   pattern that splits on `/`.
 - `name_check.py`'s `through_symlink` splits a path on `/` only.
-- On Python 3.9 for Windows, `TemporaryDirectory()` ignores its 0700 mode, so `repo_manager.py`'s
-  request file inherits the temporary folder's ACL.
+- On Windows, `TemporaryDirectory()` ignores its 0700 mode on every Python version, so
+  `repo_manager.py`'s request file inherits the temporary folder's ACL.
 - `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
   page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
   whose name holds a backslash or drive letter.

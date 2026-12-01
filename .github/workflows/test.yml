@@ -56,10 +56,11 @@ jobs:
           git config --global core.autocrlf false
       - name: Install bats 1.14.0
         run: |
-          git init --quiet "$RUNNER_TEMP/bats"
-          git -C "$RUNNER_TEMP/bats" fetch --quiet --depth 1 https://github.com/bats-core/bats-core.git eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
-          git -C "$RUNNER_TEMP/bats" checkout --quiet FETCH_HEAD
-          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
+          dir="$(mktemp -d "$RUNNER_TEMP/bats.XXXXXX")"   # a fresh folder, never one left behind
+          git init --quiet "$dir"
+          git -C "$dir" fetch --quiet --depth 1 https://github.com/bats-core/bats-core.git eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
+          git -C "$dir" checkout --quiet FETCH_HEAD
+          echo "$dir/bin" >> "$GITHUB_PATH"
       - name: Unit tests
         run: python3 -X utf8 -m unittest discover tests
       - name: phase-workflow and project-docs suites

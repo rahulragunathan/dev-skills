@@ -66,10 +66,11 @@ rm_gh() { run python3 -I -X utf8 "$RM_PY" "$1" --host github --repo owner/name "
 
 @test "github pr-view: a failed gh call fails the operation" {
   # Fails if gh's exit code is ignored: here gh prints a well-formed answer and still fails.
-  FAKE_GH_RC=1 FAKE_GH_OUT='{"headRefOid":"abc"}' rm_gh pr-view --pr 7 --fields headRefOid
+  FAKE_GH_RC=1 FAKE_GH_OUT='{"headRefOid":"abc"}' \
+    run --separate-stderr python3 -I -X utf8 "$RM_PY" pr-view --host github --repo owner/name --pr 7 --fields headRefOid
   [ "$status" -eq 1 ] || false
-  [ "$output" != abc ] || false
-  [[ "$output" == *failed* ]]
+  [ -z "$output" ] || false
+  [[ "$stderr" == *failed* ]]
 }
 
 @test "github pr-merge: merges pinned to the approved head, then reports state, head and queue" {
@@ -172,10 +173,15 @@ case "$*" in
   *"repos list"*) printf '%s\n' "$FAKE_AZ_REPOS" ;;
   *"repos pr show"*)
     # Once a completion PATCH has landed, the PR reads as completed.
-    if [ -e "$TEST_TMP/completed" ] && [ -n "${FAKE_AZ_PR_AFTER:-}" ]; then printf '%s\n' "$FAKE_AZ_PR_AFTER"
+    stale=0; [ -e "$TEST_TMP/stale" ] && stale=$(cat "$TEST_TMP/stale")
+    if [ -e "$TEST_TMP/completed" ] && [ "$stale" -lt "${FAKE_AZ_STALE_READS:-0}" ]; then
+      echo $((stale + 1)) > "$TEST_TMP/stale"; printf '%s\n' "$FAKE_AZ_PR"
+    elif [ -e "$TEST_TMP/completed" ] && [ -n "${FAKE_AZ_PR_AFTER:-}" ]; then printf '%s\n' "$FAKE_AZ_PR_AFTER"
     elif [ -e "$TEST_TMP/completed" ]; then printf '%s\n' "${FAKE_AZ_PR/\"active\"/\"completed\"}"
     else printf '%s\n' "$FAKE_AZ_PR"; fi ;;
-  *"repos pr policy list"*) printf '%s\n' "${FAKE_AZ_EVALUATIONS:-[]}" ;;
+  *"repos pr policy list"*)
+    if [ -e "$TEST_TMP/evaluated" ] && [ -n "${FAKE_AZ_EVALUATIONS_LATER:-}" ]; then printf '%s\n' "$FAKE_AZ_EVALUATIONS_LATER"
+    else touch "$TEST_TMP/evaluated"; printf '%s\n' "${FAKE_AZ_EVALUATIONS-[]}"; fi ;;
   *"repos pr update"*) ;;
   *"devops invoke"*)
     # Keep the request body (the file named by --in-file, in the current folder) and answer
@@ -440,16 +446,14 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   post="$(cat "$TEST_TMP"/in-*-pullRequestThreads-POST.json)"
   python3 -c 'import json,sys; d=json.loads(sys.argv[1]); c=d["comments"][0]["content"]; assert d["status"]=="closed" and c.startswith("<!-- phase-workflow review record -->") and sys.argv[2] in c and "the record" in c, d' "$post" "$SHA"
-  existing='{"value":[{"id":31,"comments":[{"id":1,"content":"<!-- phase-workflow review record -->\nold"}]}]}'
+  existing='{"value":[{"id":31,"status":"closed","comments":[{"id":1,"content":"<!-- phase-workflow review record -->\nold"}]}]}'
   FAKE_AZ_pullRequestThreads_GET="$existing" \
     rm_az pr-publish-record --repo-id "$GUID" --pr 7 --gate-sha "$SHA" --record-file "$TEST_TMP/record.md"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(ls "$TEST_TMP"/in-*-pullRequestThreads-POST.json | wc -l | tr -d ' ')" = 1 ] || false
   patch="$(cat "$TEST_TMP"/in-*-pullRequestThreadComments-PATCH.json)"
   python3 -c 'import json,sys; c=json.loads(sys.argv[1])["content"]; assert sys.argv[2] in c and "the record" in c, c' "$patch" "$SHA" || false
-  grep -q 'threadId=31 commentId=1' "$TEST_TMP/az-calls" || false
-  thread="$(cat "$TEST_TMP"/in-*-pullRequestThreads-PATCH.json)"
-  [ "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["status"])' "$thread")" = closed ]
+  grep -q 'threadId=31 commentId=1' "$TEST_TMP/az-calls"
 }
 
 # --- host detection and the phase-start discovery ----------------------------------------------
@@ -573,9 +577,12 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"WAITING ON Minimum number of reviewers"* ]] || false
   [ $((SECONDS - start)) -lt 20 ] || false
-  FAKE_AZ_EVALUATIONS="[$(evaluation queued true true Build)]" rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
-  [ "$status" -eq 1 ] || false
-  [[ "$output" == *"WAITING ON Build"* ]]
+  rm -f "$TEST_TMP/evaluated"
+  FAKE_AZ_EVALUATIONS="[$(evaluation queued true true Build),$(evaluation running true true Status)]" \
+  FAKE_AZ_EVALUATIONS_LATER="[$(evaluation approved true true Build),$(evaluation approved true true Status)]" \
+    rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 30 --poll-seconds 1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'repos pr policy list' "$TEST_TMP/az-calls")" -ge 3 ]
 }
 
 @test "azure pr-checks: no blocking policy at all is said, not passed silently" {
@@ -765,4 +772,72 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
     --host azure --repo-id "$GUID"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(git -C "$BARE" rev-parse 'v9.9.9^{commit}')" = "$merge" ]
+}
+
+# --- from the phase review, pass 2 -------------------------------------------------------------
+
+@test "github: a --repo with a dot segment is refused, and the GitHub rule never judges an Azure DevOps repo" {
+  # Fails if owner/.. or owner/. reaches gh as an API path, or an Azure DevOps --repo is refused
+  # with the GitHub message.
+  for repo in "owner/.." "owner/." "../name"; do
+    run python3 -I -X utf8 "$RM_PY" merge-methods --host github --repo="$repo"
+    [ "$status" -eq 64 ] || { echo "$repo: $output"; false; }
+  done
+  [ ! -e "$TEST_TMP/gh-calls" ] || false
+  run python3 -I -X utf8 "$RM_PY" merge-methods --host azure --repo ".org/proj/repo" --repo-id 11111111-2222-3333-4444-555555555555
+  [[ "$output" != *"owner/name on GitHub"* ]]
+}
+
+@test "azure pr-merge: an abandoned PR is a failed outcome" {
+  # Fails if pr-merge reports success (exit field 0) for a PR it did not and cannot complete.
+  azure_fixture
+  FAKE_AZ_PR="${FAKE_AZ_PR/\"active\"/\"abandoned\"}" \
+    rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 0
+  [[ "$output" == *"$(printf 'CLOSED\t%s\tnone\t1' "$TIP")"* ]]
+}
+
+@test "azure pr-merge: a stale read right after the completion is waited through" {
+  # Fails if the first read after an accepted completion, still showing the PR as it was, ends
+  # the wait, so a completed merge is reported as not merged.
+  azure_fixture
+  FAKE_AZ_STALE_READS=1 rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 20 --poll-seconds 1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"$(printf 'MERGED\t%s\tnone\t0' "$TIP")"* ]]
+}
+
+@test "azure merge-methods: a strategy policy with no recognised setting is refused, not read as allowing merge" {
+  # Fails if a blocking merge-strategy policy without allow* or useSquashMerge allows a method.
+  azure_fixture
+  FAKE_AZ_POLICIES='[{"isEnabled":true,"isBlocking":true,"type":{"id":"fa4e907d-c16b-4a4c-9dfa-4916e5d171ab"},"settings":{"scope":[]}}]' \
+    rm_az merge-methods --repo-id "$GUID"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  grep -q 'policyType=fa4e907d-c16b-4a4c-9dfa-4916e5d171ab' "$TEST_TMP/az-calls"
+}
+
+@test "azure pr-checks: an answer that is not a list of policies is refused, not read as none" {
+  # Fails if empty or malformed policy output is announced as "no blocking branch policy".
+  azure_fixture
+  FAKE_AZ_EVALUATIONS='' rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" != *"no blocking branch policy"* ]]
+}
+
+@test "azure pr-publish-record: an open record thread is left open and a new closed one is posted" {
+  # Fails if republishing closes a thread someone reopened to discuss the record.
+  azure_fixture
+  printf 'the record\n' > "$TEST_TMP/record.md"
+  FAKE_AZ_pullRequestThreads_GET='{"value":[{"id":31,"status":"active","comments":[{"id":1,"content":"<!-- phase-workflow review record -->\nold"},{"id":2,"content":"I disagree with row 3"}]}]}' \
+    rm_az pr-publish-record --repo-id "$GUID" --pr 7 --gate-sha "$SHA" --record-file "$TEST_TMP/record.md"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! ls "$TEST_TMP"/in-*-pullRequestThreads-PATCH.json 2>/dev/null || false
+  ! ls "$TEST_TMP"/in-*-pullRequestThreadComments-PATCH.json 2>/dev/null || false
+  ls "$TEST_TMP"/in-*-pullRequestThreads-POST.json
+}
+
+@test "github pr-checks: a failed check's links lose their query strings" {
+  # Fails if a check URL's query, which can carry a short-lived token, reaches the output.
+  FAKE_GH_OUT='ci	fail	5s	https://ci.example.invalid/run/1?token=s3cret' FAKE_GH_RC=1 rm_gh pr-checks --pr 7
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *ci.example.invalid/run/1* ]] || false
+  [[ "$output" != *s3cret* ]]
 }
