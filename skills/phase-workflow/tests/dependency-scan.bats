@@ -32,10 +32,25 @@ if grep -q FAIL "$file"; then echo "boom: the database is unreachable" >&2; exit
 sed "s|<FILE>|$file|" "$OSV/clean.json"; exit 0
 SH
   chmod +x "$BIN/osv-scanner"
-  export PATH="$BIN:/usr/bin:/bin"   # not the real osv-scanner
+  win_shim "$BIN/osv-scanner"
+  # Not the real osv-scanner. On Windows, git and python3 live outside /usr/bin.
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) export PATH="$BIN:$(dirname "$(command -v git)"):$(dirname "$(command -v python3)"):/usr/bin:/bin" ;;
+    *) export PATH="$BIN:/usr/bin:/bin" ;;
+  esac
 }
 
 teardown() { rm -rf "$TEST_TMP"; }
+
+# On Windows (Git Bash) some fixtures cannot be built: ln -s copies, chmod and POSIX signals
+# do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
+skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
+
+# win_shim <fake>: on Windows, a .cmd beside a bash fake, so a native program can start it.
+win_shim() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(basename "$1")" > "$1.cmd"
+}
 
 # put <path> <content>: write a file into the fixture repository and commit it.
 put() {

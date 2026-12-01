@@ -20,11 +20,21 @@ var="FAKE_GH_OUT_$n"; out="${!var-${FAKE_GH_OUT-}}"
 [ -z "$out" ] || printf '%s\n' "$out"
 exit "${FAKE_GH_RC:-0}"
 SH
-  chmod +x "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   export PATH="$TEST_TMP/bin:$PATH"
 }
 
 teardown() { rm -rf "$TEST_TMP"; }
+
+# On Windows (Git Bash) some fixtures cannot be built: ln -s copies, chmod and POSIX signals
+# do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
+skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
+
+# win_shim <fake>: on Windows, a .cmd beside a bash fake, so a native program can start it.
+win_shim() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(basename "$1")" > "$1.cmd"
+}
 
 rm_gh() { run python3 -I -X utf8 "$RM_PY" "$1" --host github --repo owner/name "${@:2}"; }
 
@@ -61,6 +71,7 @@ rm_gh() { run python3 -I -X utf8 "$RM_PY" "$1" --host github --repo owner/name "
 }
 
 @test "github pr-merge: merges pinned to the approved head, then reports state, head and queue" {
+  skip_on_windows "the fake gh is a .cmd, and the GraphQL query cannot pass cmd.exe; the real gh is an .exe"
   # Fails if the merge is not pinned with --match-head-commit, uses another method, or the
   # outcome line is not STATE, HEAD, PENDING and the merge command's exit code.
   FAKE_GH_OUT_2='{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mergeQueueEntry":{"position":1},"autoMergeRequest":null}}}}' \
@@ -139,7 +150,8 @@ azure_fixture() {
   git -C "$WORK" push -q "$BARE" main feature/x
   git -C "$WORK" remote add origin "https://dev.azure.com/contoso/Example%20Project/_git/web%20app"
   # git reads the bare repo whenever it is asked for that URL, so ls-remote works offline.
-  git -C "$WORK" config "url.$BARE.insteadOf" "https://dev.azure.com/contoso/Example%20Project/_git/web%20app"
+  local native="$BARE"; command -v cygpath >/dev/null && native="$(cygpath -m "$BARE")"   # git.exe reads no /tmp path
+  git -C "$WORK" config "url.$native.insteadOf" "https://dev.azure.com/contoso/Example%20Project/_git/web%20app"
   export FAKE_AZ_PROJECTS='{"value":[{"id":"'$PROJECT_ID'","name":"Example Project"},{"id":"00000000-0000-0000-0000-000000000000","name":"Other"}]}'
   export FAKE_AZ_REPOS='[{"id":"'$GUID'","name":"web app","defaultBranch":"refs/heads/main","project":{"id":"'$PROJECT_ID'","name":"Example Project"}}]'
   export FAKE_AZ_POLICIES='[]'
@@ -155,7 +167,7 @@ case "$*" in
   *) echo "fake az: unexpected call" >&2; exit 2 ;;
 esac
 SH
-  chmod +x "$TEST_TMP/bin/az"
+  chmod +x "$TEST_TMP/bin/az"; win_shim "$TEST_TMP/bin/az"
   cd "$WORK"
 }
 

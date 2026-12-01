@@ -123,6 +123,16 @@ EOF
 
 teardown() { rm -rf "$TEST_TMP"; }
 
+# On Windows (Git Bash) some fixtures cannot be built: ln -s copies, chmod and POSIX signals
+# do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
+skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
+
+# win_shim <fake>: on Windows, a .cmd beside a bash fake, so a native program can start it.
+win_shim() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(basename "$1")" > "$1.cmd"
+}
+
 entries() { grep -c '^## KI-' "$DOCS/KNOWN_ISSUES.md"; }
 anchors() { grep -c '<a id="ki-' "$DOCS/KNOWN_ISSUES.md"; }
 pointers() { grep -c 'KNOWN_ISSUES.md#ki-' "$DOCS/ROADMAP.md"; }
@@ -895,6 +905,7 @@ PY
 }
 
 @test "init never touches an existing file, including a dangling symlink" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if init overwrites a file the project already has, or writes through a symlink.
   NEW="$TEST_TMP/partial/docs"; mkdir -p "$NEW"
   printf 'KEEP\n' > "$NEW/ENHANCEMENTS.md"
@@ -1000,6 +1011,7 @@ PY
 }
 
 @test "init: a termination signal mid-set-up rolls back" {
+  skip_on_windows "native Python receives no POSIX signals"
   # Fails if SIGTERM kills init with a partial set on disk.
   NEW="$TEST_TMP/term/docs"
   run python3 - "$RM" "$NEW" <<'PY'
@@ -1081,6 +1093,7 @@ PY
 }
 
 @test "init: a signal between creating a file and recording it still rolls it back" {
+  skip_on_windows "native Python receives no POSIX signals"
   # Fails if a file made just before SIGTERM is left behind because it was never recorded.
   NEW="$TEST_TMP/gap/docs"
   run python3 - "$RM" "$NEW" <<'PY'

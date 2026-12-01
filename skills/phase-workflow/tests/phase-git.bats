@@ -55,6 +55,16 @@ SH
 
 teardown() { cd /; [ -n "${TEST_TMP:-}" ] && chmod -R u+w "$TEST_TMP" 2>/dev/null; rm -rf "$TEST_TMP"; }
 
+# On Windows (Git Bash) some fixtures cannot be built: ln -s copies, chmod and POSIX signals
+# do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
+skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
+
+# win_shim <fake>: on Windows, a .cmd beside a bash fake, so a native program can start it.
+win_shim() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(basename "$1")" > "$1.cmd"
+}
+
 # --- mutation restore ------------------------------------------------------
 
 @test "restore: a failing test leaves the file byte-identical afterwards" {
@@ -99,6 +109,7 @@ teardown() { cd /; [ -n "${TEST_TMP:-}" ] && chmod -R u+w "$TEST_TMP" 2>/dev/nul
 }
 
 @test "restore: a symlinked target is refused" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   ln -s "$TEST_TMP/outside.py" link.py
   printf 'x\n' > "$TEST_TMP/outside.py"
   git add -A && git commit -qm link
@@ -275,12 +286,13 @@ teardown() { cd /; [ -n "${TEST_TMP:-}" ] && chmod -R u+w "$TEST_TMP" 2>/dev/nul
   # leaves mutated code in the tree. git is faked here so `restore` and
   # `checkout` return 0 without restoring, which is the shape that hides.
   mkdir -p "$TEST_TMP/bin"
-  cat > "$TEST_TMP/bin/git" <<'EOF'
+  local real_git; real_git="$(command -v git)"
+  cat > "$TEST_TMP/bin/git" <<EOF
 #!/usr/bin/env bash
-for a in "$@"; do
-  case "$a" in restore|checkout) exit 0 ;; esac
+for a in "\$@"; do
+  case "\$a" in restore|checkout) exit 0 ;; esac
 done
-exec /usr/bin/git "$@"
+exec "$real_git" "\$@"
 EOF
   chmod +x "$TEST_TMP/bin/git"
   PATH="$TEST_TMP/bin:$PATH" run bash "$RESTORE" "$TASK_SHA" calc.py 's/a + b/a - b/' bash -c 'exit 1'
@@ -344,7 +356,7 @@ prepare_documented_release() {
 #!/bin/bash
 case "$*" in *mergeCommit*) printf '{"state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$MERGE_SHA" ;; *) printf '{"headRefOid":"%s"}\n' "$APPROVED_SHA" ;; esac
 SH
-  chmod +x "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   extract_fence release-tag "$TEST_TMP/release.sh" "$PLUGIN_CHECKOUT/skills/phase-workflow/SKILL.md"
 }
 
@@ -962,7 +974,7 @@ publish_record() {
   extract_fence publish-record "$TEST_TMP/publish.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
   mkdir -p "$TEST_TMP/bin"
   printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "{\\"headRefOid\\":\\"$FAKE_PR_HEAD\\"}" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
-  chmod +x "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   export FAKE_PR_HEAD="$1"
   printf 'record\n' > "$TEST_TMP/record.md"
   printf 'PR=9 REPO=fixture/repo GATE_SHA=%s RECORD_FILE=%s\n%s\n' "$1" "$TEST_TMP/record.md" "$(cat "$TEST_TMP/publish.sh")" > "$TEST_TMP/publish.sh"
@@ -1006,6 +1018,7 @@ origin_refused() {
 }
 
 @test "origin check: refuses credentials inside an accepted form, with grep absent" {
+  skip_on_windows "the PATH of symlinked tools is copies"
   # Fails if the credential check needs an external command and passes when it cannot run.
   local url
   mkdir -p "$TEST_TMP/nogrep"
@@ -1031,6 +1044,7 @@ origin_refused() {
 }
 
 @test "origin check: accepts ssh, git+ssh, ssh+git, https, scp form and a local path" {
+  skip_on_windows "git.exe stores a /tmp remote as a Windows path"
   # Control: the forms a phase uses pass.
   local url
   for url in 'ssh://git@example.invalid/r.git' 'git+ssh://git@example.invalid/r.git' \
@@ -1101,6 +1115,7 @@ origin_refused() {
 }
 
 @test "origin check: a local path holding # is not taken for a credential" {
+  skip_on_windows "git.exe stores a /tmp remote as a Windows path"
   # Fails if the query/fragment rule meant for URLs refuses a local path.
   local url="$TEST_TMP/repo#2.git"
   git remote set-url origin "$url"; git remote set-url --push origin "$url"
@@ -1170,6 +1185,7 @@ origin_refused() {
 }
 
 @test "origin check: the push list must be exactly the approved URL" {
+  skip_on_windows "the PATH of symlinked tools is copies"
   # Fails if a failed line count lets two push destinations pass (Codex 13).
   git remote set-url --add --push origin "$PUSH_URL"
   git remote set-url --add --push origin "$TEST_TMP/second.git"
@@ -1251,7 +1267,7 @@ case "\$*" in
                touch "$TEST_TMP/edited" ;;
 esac
 SH
-  chmod +x "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
 }
 
 @test "publishing the record sends its body on stdin, keeps the caller's traps, and reports a push" {
@@ -1448,7 +1464,7 @@ SH
 
 @test "merge: an unknown merge method stops before anything reaches GitHub" {
   # Fails if merge.sh calls gh with a method the phase did not record.
-  mkdir -p "$TEST_TMP/bin"; printf '#!/bin/sh\ntouch "%s/GH-RAN"\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  mkdir -p "$TEST_TMP/bin"; printf '#!/bin/sh\ntouch "%s/GH-RAN"\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/merge.sh" --merge-method fast-forward --approved-sha "$TASK_SHA" \
     --pr 1 --repo fixture/repo --phase-branch feature/x --default-branch main
   [ "$status" -eq 1 ] || false
@@ -1460,7 +1476,7 @@ SH
   # Fails if merge.sh merges when the PR moved after sign-off.
   mkdir -p "$TEST_TMP/bin"
   printf '#!/bin/sh\ncase "$*" in *"pr merge"*) touch "%s/MERGED" ;; *headRefOid*) echo "{\\"headRefOid\\":\\"0000000000000000000000000000000000000000\\"}" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
-  chmod +x "$TEST_TMP/bin/gh"
+  chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/merge.sh" --merge-method squash --approved-sha "$TASK_SHA" \
     --pr 1 --repo fixture/repo --phase-branch feature/x --default-branch main
   [ "$status" -eq 1 ] || false
@@ -1487,7 +1503,7 @@ SH
   # deletes the default branch.
   git push -q origin main
   mkdir -p "$TEST_TMP/bin"
-  printf '#!/bin/sh\nif [ -n "${FAKE_MERGED_HEAD:-}" ]; then echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$FAKE_MERGED_HEAD\\"}"; else echo "{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"\\"}"; fi\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  printf '#!/bin/sh\nif [ -n "${FAKE_MERGED_HEAD:-}" ]; then echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$FAKE_MERGED_HEAD\\"}"; else echo "{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"\\"}"; fi\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
         --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
   git push -q origin "$TASK_SHA:refs/heads/feature/x"
@@ -1529,6 +1545,7 @@ SH
 }
 
 @test "red check: a --test-path that leaves the audit tree is refused before anything is written" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if `..` in --test-path, or a symlink at the base, lets the copy land outside the tree.
   mkdir -p tests; printf 'x\n' > tests/test_x.py
   run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path ../escaped.py \
