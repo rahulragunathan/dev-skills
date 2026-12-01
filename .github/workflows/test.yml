@@ -17,7 +17,8 @@ jobs:
         python: ["3.13"]
         include:
           # The oldest Python the helpers support: the one macOS ships as /usr/bin/python3.
-          - os: macos-latest
+          # Pinned: a later image may ship a newer /usr/bin/python3.
+          - os: macos-15
             python: system
     runs-on: ${{ matrix.os }}
     defaults:
@@ -45,11 +46,6 @@ jobs:
           [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
           [ "$(command -v python3)" = "$dir/python3" ] || { echo "python3 is not setup-python's"; exit 1; }
           python3 -c "import sys; assert sys.version_info >= (3, 9)"
-      - name: Install bats 1.14.0
-        run: |
-          git clone --quiet https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats"
-          git -C "$RUNNER_TEMP/bats" checkout --quiet eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
-          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
       - name: Git identity for test repositories
         run: |
           git config --global user.name "CI"
@@ -58,6 +54,12 @@ jobs:
           # The test repositories compare bytes; Git for Windows' default CRLF conversion would
           # rewrite their files on checkout.
           git config --global core.autocrlf false
+      - name: Install bats 1.14.0
+        run: |
+          git init --quiet "$RUNNER_TEMP/bats"
+          git -C "$RUNNER_TEMP/bats" fetch --quiet --depth 1 https://github.com/bats-core/bats-core.git eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
+          git -C "$RUNNER_TEMP/bats" checkout --quiet FETCH_HEAD
+          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
       - name: Unit tests
         run: python3 -X utf8 -m unittest discover tests
       - name: phase-workflow and project-docs suites

@@ -43,11 +43,13 @@ another machine.
 
 ### Notes For The Work
 
-Phase 2 of the plan `~/.claude/plans/2026-11-30-azure-devops-windows-plan.md` covers it: UTF-8
-in the external-review helpers, a Job Object for `deadline.py`, a long-path-safe export
-module, the Gemini prompt on stdin once a probe shows no tool can run, the scratchpad locked
-with `icacls`, and the suites required on the Windows runner. The shared Windows rules and the
-CI workflow already exist from 2.7.0.
+The work: UTF-8 in the external-review helpers, a Job Object for `deadline.py` so a
+timeout ends the whole process tree, a long-path-safe export module that refuses names Windows
+cannot hold, the Gemini prompt on stdin once a probe shows no tool can run that way, the
+scratchpad locked with `icacls`, `progress.sh` reading file times with GNU `stat` too, and the
+sandbox test fixed on hosted macOS. Then the suites become required on all three CI runners;
+today they report without failing on every one. The shared Windows rules and the CI workflow
+already exist from 2.7.0.
 
 **Source:** the user — Windows handoff, 2026-11-30.
 

@@ -346,7 +346,8 @@ EOF
 prepare_documented_release() {
   export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   export APPROVED_SHA="$TASK_SHA" ORIGIN_URL="$FETCH_URL" ORIGIN_PUSH_URL="$PUSH_URL"
-  export PR=1 TAG=v2.0.0
+  # The fence passes these as flags: REPO is the host's owner/name, not the fixture's folder.
+  export PR=1 TAG=v2.0.0 REPO=fixture/repo
   git commit -q --allow-empty -m merge
   export MERGE_SHA="$(git rev-parse HEAD)"
   git push -q origin main

@@ -21,8 +21,8 @@ appended. When no phase is in flight the body is the single line `No phase in fl
 | `PR` | 25 |
 | Release | v2.7.0 |
 
-`squash` is the first allowed method in the order squash, rebase, merge. The plan lives in
-`~/.claude/plans/2026-11-30-azure-devops-windows-plan.md`; this is its phase 1 of 2.
+`squash` is the first allowed method in the order squash, rebase, merge. This is phase 1 of 2;
+the second is ENH-49.
 
 Phase-workflow runs on Azure DevOps through a new `repo_manager.py` and `discover-repo.sh`, and
 the phase-workflow and project-docs scripts run on Windows (Git Bash), checked by a new CI

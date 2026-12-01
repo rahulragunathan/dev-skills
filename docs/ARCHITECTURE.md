@@ -34,7 +34,7 @@ what sits at the bottom changes when someone else ships a new CLI.
 
 | Unit | Responsibility | Interface | Depends on |
 | --- | --- | --- | --- |
-| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py`, and one script per step from the first push to the merge cycle, `codex-review.sh` among them, and `repo_manager.py`, which makes every GitHub or Azure DevOps call for them | `design-review`, `project-docs`, `external-review`, `gh` or `az`, `osv-scanner`, `codex` |
+| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py`, and one script per step from phase start's discovery (`discover-repo.sh`) to the merge cycle, `codex-review.sh` among them, and `repo_manager.py`, which makes every GitHub or Azure DevOps call for them | `design-review`, `project-docs`, `external-review`, `gh` or `az`, `osv-scanner`, `codex` |
 | `project-docs` | Keep a project's docs by tense, its roadmap files on request, and the name check | the `project-docs` skill; `roadmap.py`, `name_check.py` | `git` |
 | `design-review` | Decide structure at plan time and re-check it at phase end | the `design-review` skill, `plan` or `phase` mode | `drawio:create-diagram` |
 | `external-review` | Get a review from other models of a plan, a phase diff or the repo | the `external-review` skill, `plan`, `phase` or `repo` mode | `project-docs`, `codex`, `agy` |

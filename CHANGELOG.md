@@ -28,16 +28,19 @@ here — the plugin manifest's version is the only record of them.
 - **`discover-repo.sh`**: phase start's discovery, on either host, as one script.
 - **CI**: a GitHub Actions workflow runs the suites on macOS, Linux and Windows (Git Bash) for
   every pull request, with a read-only token, no secrets and pinned actions, plus a job on
-  macOS's own Python 3.9, the oldest the helpers support. external-review's suites, and
-  design-review's on Windows, report without failing the job until their Windows work lands.
+  macOS's own Python 3.9, the oldest the helpers support. external-review's suites report
+  without failing the job on every runner (GNU `stat` on Linux, the sandbox test on hosted
+  macOS, everything on Windows: ENH-49), and design-review's on Windows (KI-169).
 - **Filed**: `ENH-49` (external-review on Windows, the plan's second phase), `KI-169`
   (the design-review tests fail on Windows), `UNK-06` (the Azure DevOps writes against the live
-  service) and `UNK-07` (the dependency scan on Windows).
+  service), `UNK-07` (the dependency scan on Windows), and from the phase review `KI-170`,
+  `KI-171`, `KI-172` and `UNK-08`.
 
 ### Fixed
 
 - **The phase-workflow and project-docs helpers run on Windows.** They read and write UTF-8
-  with LF line endings whatever the locale (Windows uses cp1252, and print() writes CRLF).
+  whatever the locale (Windows uses cp1252), print with LF line endings, and write new files
+  with LF; `roadmap.py close` still keeps an existing file's CRLF.
   `roadmap.py init` and `close` no longer call `signal.pthread_sigmask`, which Windows lacks.
   `name_check.py` keeps repository paths in POSIX form, so on Windows it reports missing
   scripts again, and no longer takes every file for a symlink when Windows expands short

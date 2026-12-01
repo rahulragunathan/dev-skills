@@ -46,13 +46,16 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-155](KNOWN_ISSUES.md#ki-155) | The roadmap check and the name check misparse some Markdown | Rare | High |
 | [KI-165](KNOWN_ISSUES.md#ki-165) | The gate marks the PR ready before its review record is published | Rare | High |
 | [KI-168](KNOWN_ISSUES.md#ki-168) | Edge cases in the smoke matrix | Rare | High |
+| [KI-170](KNOWN_ISSUES.md#ki-170) | The origin URL repo_manager.py reads can differ from the one git uses | Rare | High |
+| [KI-171](KNOWN_ISSUES.md#ki-171) | Windows edge cases in the phase-workflow and project-docs helpers | Rare | High |
 | [KI-166](KNOWN_ISSUES.md#ki-166) | A review with one eligible reviewer still probes the other | Likely | Medium |
 | [KI-167](KNOWN_ISSUES.md#ki-167) | The documented-call tests skip Python helpers and stop at --help | Likely | Medium |
+| [KI-172](KNOWN_ISSUES.md#ki-172) | Edge cases in repo_manager.py's Azure DevOps side | Rare | Medium |
 | [KI-159](KNOWN_ISSUES.md#ki-159) | Edge cases in the review loops, preflight and progress.sh | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
+| [KI-169](KNOWN_ISSUES.md#ki-169) | The design-review tests fail on Windows | Almost Always | Low |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
 | [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in this repository's test suites | Likely | Low |
-| [KI-169](KNOWN_ISSUES.md#ki-169) | The design-review tests fail on Windows | Likely | Low |
 | [KI-163](KNOWN_ISSUES.md#ki-163) | Review-record rules leave some rows ambiguous | Rare | Low |
 
 ## Enhancements
@@ -76,3 +79,4 @@ reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 | ---- | ---------- | ------ |
 | [UNK-06](OPEN_QUESTIONS.md#unk-06) | Do the Azure DevOps writes work against the live service? | Verification |
 | [UNK-07](OPEN_QUESTIONS.md#unk-07) | Does the dependency scan work on Windows? | Verification |
+| [UNK-08](OPEN_QUESTIONS.md#unk-08) | Can an Azure DevOps completion be pinned to its target branch? | Risk |

@@ -444,6 +444,93 @@ named commands itself where it can, as drawio's matrix now validates the `.drawi
 
 ---
 
+<a id="ki-170"></a>
+
+## KI-170 — The origin URL repo_manager.py reads can differ from the one git uses
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `def origin_url(`
+
+### What Happens
+
+`origin_url()` reads `remote.origin.url` as configured: before any `url.<base>.insteadOf`
+rewrite, and the last value when there are several. git, `discover-repo.sh` and
+`publish-release.sh --check-origin` use `git remote get-url origin`: after the rewrite, and the
+first value. A repository that uses an `insteadOf` alias fails `host`, and one with two fetch
+URLs can have its identity read from a repository other than the one git contacts.
+
+### Steps To Reproduce
+
+1. In a fixture, set `origin` to `gh:owner/name` and `url.https://github.com/.insteadOf` to `gh:`.
+2. Run `discover-repo.sh`.
+3. The origin check passes and `host` refuses the URL; both should read the same URL.
+
+### Example Scenario
+
+A user with an `insteadOf` alias cannot start a phase, or, with two fetch URLs, the gate
+confirms a repository identity git never fetched from.
+
+### Notes For A Fix
+
+Read the effective URL (`git remote get-url origin`) and refuse when the raw and effective forms
+name different repositories, or more than one fetch URL. The tests resolve the Azure DevOps
+fixture through `insteadOf`, so they need another way to reach the bare repository offline.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-171"></a>
+
+## KI-171 — Windows edge cases in the phase-workflow and project-docs helpers
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def signals_held(`
+
+### What Happens
+
+Six Windows cases the 2.7.0 work left open:
+
+- A Ctrl+C between a file change and its recording leaves `roadmap.py` unable to roll it back,
+  since Windows has no signal mask (`signals_held`).
+- An NTFS junction is not a symlink to `Path.is_symlink()`, so `name_check.py` and
+  `roadmap.py` can read or write through one.
+- `roadmap.py` checks a resolved citation path written with backslashes against a credential
+  pattern that splits on `/`.
+- `name_check.py`'s `through_symlink` splits a path on `/` only.
+- On Python 3.9 for Windows, `TemporaryDirectory()` ignores its 0700 mode, so `repo_manager.py`'s
+  request file inherits the temporary folder's ACL.
+- `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
+  page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
+  whose name holds a backslash or drive letter.
+
+### Steps To Reproduce
+
+1. On Windows, make `docs` an NTFS junction to a sibling folder.
+2. Run `roadmap.py init`.
+3. It writes through the junction; it should refuse it.
+
+### Example Scenario
+
+A repository with a junction under `docs`, or a shared temporary folder on a multi-user
+Windows server, gets less protection there than on macOS or Linux.
+
+### Notes For A Fix
+
+Treat name-surrogate reparse points as links, defer a Windows interrupt until the change is
+recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 adds that for
+the review scratchpad), and refuse undecodable `az` output instead of replacing it.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
+
+---
+
 <a id="ki-166"></a>
 
 ## KI-166 — A review with one eligible reviewer still probes the other
@@ -517,6 +604,44 @@ real step, not only `--help`, of each sibling-calling helper from the relocated 
 Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review, pre-setup 2026-11-30.
+
+---
+
+<a id="ki-172"></a>
+
+## KI-172 — Edge cases in repo_manager.py's Azure DevOps side
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `MARKER = "<!-- phase-workflow review record -->"`
+
+### What Happens
+
+- The record thread is found by its marker, whoever wrote the comment.
+- Some valid forms are refused or changed: `git+ssh` GitHub URLs, the short
+  `_git/<project>` Azure DevOps form, `ssh://...@vs-ssh.visualstudio.com/v3/...`, upper-case
+  hosts in the scp form, a repository whose name ends in `.git`, and a branch name with `+`.
+- The step scripts split tab-separated fields with `IFS=$'\t' read`, which merges two tabs, so
+  an empty field in the middle shifts the rest.
+
+### Steps To Reproduce
+
+1. Run `IFS=$'\t' read -r a b c <<< $'OPEN\t\tnone'`.
+2. `b` holds `none`; it should be empty.
+
+### Example Scenario
+
+A PR whose head comes back empty is read by `merge.sh` with its fields shifted, or a phase on
+a repository with an unusual name stops at discovery.
+
+### Notes For A Fix
+
+Print one field per line or use a non-whitespace separator; check the record comment's
+author; widen the URL forms with tests for each.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
 
 ---
 
@@ -600,6 +725,41 @@ A new skill example breaks a text test for a reason unrelated to its content.
 One small parser, imported by the rest; this repository already has three callers.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-169"></a>
+
+## KI-169 — The design-review tests fail on Windows
+
+**Severity:** Low
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
+
+### What Happens
+
+On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
+failing the job there. The failures were not triaged: they may be test fixtures that assume
+POSIX, or real Windows bugs in its Python helpers.
+
+### Steps To Reproduce
+
+1. Open the CI run of any pull request.
+2. Read the windows-latest job's "design-review suites" step.
+3. It reports failures and passes; it should pass, or skip with reasons.
+
+### Example Scenario
+
+A change breaks design-review's grading on Windows and CI stays green.
+
+### Notes For A Fix
+
+Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
+step required on Windows. KI-151 owns this harness; fix it there.
+
+**Source:** this phase's CI runs, 2026-12-01.
 
 ---
 
@@ -693,41 +853,6 @@ A regression ships with a green suite and a test whose name says it is covered.
 Fix each test when its area is next open, with a mutation run as its red evidence.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
-<a id="ki-169"></a>
-
-## KI-169 — The design-review tests fail on Windows
-
-**Severity:** Low
-**Likelihood:** Likely
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
-
-### What Happens
-
-On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
-failing the job there. The failures were not triaged: they may be test fixtures that assume
-POSIX, or real Windows bugs in its Python helpers.
-
-### Steps To Reproduce
-
-1. Open the CI run of any pull request.
-2. Read the windows-latest job's "design-review suites" step.
-3. It reports failures and passes; it should pass, or skip with reasons.
-
-### Example Scenario
-
-A change breaks design-review's grading on Windows and CI stays green.
-
-### Notes For A Fix
-
-Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
-step required on Windows. KI-151 owns this harness; fix it there.
-
-**Source:** this phase's CI runs, 2026-12-01.
 
 ---
 

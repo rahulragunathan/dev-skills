@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# publish-record.sh — Publish the review record as the PR description, naming the gate SHA it was reviewed at.
+# publish-record.sh — Publish the review record on the PR, naming the gate SHA it was reviewed at:
+# the description on GitHub, a closed thread on Azure DevOps.
 #
 #   bash publish-record.sh --gate-sha VALUE --pr VALUE --repo VALUE --record-file VALUE [--host github|azure] [--repo-id GUID]
 #
@@ -37,7 +38,8 @@ pr_head() { rmgr pr-view --pr "$PR" --fields headRefOid; }
   || { echo "HEAD MOVED SINCE THE GATE — stop"; exit 1; }
 # The record names the head it was reviewed at, so a later push shows it is stale.
 # repo_manager.py reads it whole before calling the host, so an empty or unreadable record
-# publishes nothing, and sends it on stdin, so no copy is left on disk.
+# publishes nothing. GitHub gets it on stdin; Azure DevOps through a JSON file in a private
+# temporary folder, removed afterwards.
 rmgr pr-publish-record --pr "$PR" --gate-sha "$GATE_SHA" --record-file "$RECORD_FILE" \
   || { echo "CANNOT PUBLISH THE REVIEW RECORD — see the reason above"; exit 1; }
 # Detection, not prevention: a head that differs from the gate's afterwards is reported.

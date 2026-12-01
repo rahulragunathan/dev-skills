@@ -127,11 +127,6 @@ teardown() { rm -rf "$TEST_TMP"; }
 # do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
 skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
 
-# win_shim <fake>: on Windows, a .cmd beside a bash fake, so a native program can start it.
-win_shim() {
-  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
-  printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(basename "$1")" > "$1.cmd"
-}
 
 entries() { grep -c '^## KI-' "$DOCS/KNOWN_ISSUES.md"; }
 anchors() { grep -c '<a id="ki-' "$DOCS/KNOWN_ISSUES.md"; }

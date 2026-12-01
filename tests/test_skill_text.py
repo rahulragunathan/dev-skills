@@ -984,28 +984,33 @@ class SkillDirTest(unittest.TestCase):
                 r = subprocess.run([BASH, str(script), "--help"], env=env, capture_output=True, text=True)
                 if r.returncode != 0:
                     failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
-            pad = pathlib.Path(tmp) / "review pad"
-            r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
-                                "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
-                               env=env, capture_output=True, text=True)
             # external-review does not run on Windows yet: discovery.sh cannot create a private
-            # scratchpad there (mkdir -m 700 on NTFS). Its Windows phase removes this exception.
-            if os.name != "nt" and (r.returncode != 0 or "refused" in r.stdout
-                                    or not (pad / "rungs").is_file()):
-                failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
+            # scratchpad there (mkdir -m 700 on NTFS). Its Windows work (ENH-49) removes this.
+            if os.name != "nt":
+                pad = pathlib.Path(tmp) / "review pad"
+                r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+                                    "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
+                                   env=env, capture_output=True, text=True, encoding="utf-8")
+                if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+                    failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
             self.assertEqual(failures, [])
 
 
 class Utf8StdioTest(unittest.TestCase):
     def test_every_copy_of_utf8_stdio_is_the_same(self):
-        # Fails if one module's copy of utf8_stdio drifts from the others: modules never import a
-        # sibling, so each keeps its own copy, and a fix to one must reach all of them.
+        # Fails if one module's copy of utf8_stdio drifts from the others, or a module that sets
+        # its streams up loses the helper: each keeps its own copy, so a fix must reach all.
+        import ast
         bodies = {}
         for module in sorted(ROOT.glob("skills/*/*.py")):
-            m = re.search(r"^def utf8_stdio\(\).*?(?=^\S)", module.read_text(encoding="utf-8"), re.M | re.S)
-            if m:
-                bodies[module.relative_to(ROOT).as_posix()] = m.group(0).rstrip()
-        self.assertGreaterEqual(len(bodies), 6, bodies.keys())
+            source = module.read_text(encoding="utf-8")
+            for node in ast.parse(source).body:
+                if isinstance(node, ast.FunctionDef) and node.name == "utf8_stdio":
+                    bodies[module.relative_to(ROOT).as_posix()] = ast.get_source_segment(source, node)
+        expected = {"skills/phase-workflow/bats_assertions.py", "skills/phase-workflow/dependency-scan.py",
+                    "skills/phase-workflow/phase-record.py", "skills/phase-workflow/repo_manager.py",
+                    "skills/project-docs/name_check.py", "skills/project-docs/roadmap.py"}
+        self.assertTrue(expected <= set(bodies), sorted(expected - set(bodies)))
         self.assertEqual(len(set(bodies.values())), 1, sorted(bodies))
 
 

@@ -14,9 +14,9 @@
 set -euo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-case "${1-}" in
-  '') ;;
-  -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
+case "$#:${1-}" in
+  0:) ;;
+  1:-h|1:--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
   *) echo "usage: discover-repo.sh" >&2; exit 64 ;;
 esac
 
@@ -31,7 +31,7 @@ bash "$here/publish-release.sh" --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
 HOST="$(rmgr host)" || { echo "ORIGIN IS NEITHER GITHUB NOR AZURE DEVOPS — stop"; exit 1; }
 case "$HOST" in
   github) command -v gh >/dev/null || { echo "GH MISSING — install the GitHub CLI and run gh auth login"; exit 1; } ;;
-  azure) command -v az >/dev/null || { echo "AZ MISSING — install the Azure CLI and its azure-devops extension, and run az login"; exit 1; } ;;
+  azure) command -v az >/dev/null || command -v az.cmd >/dev/null || { echo "AZ MISSING — install the Azure CLI and its azure-devops extension, and run az login"; exit 1; } ;;
 esac
 REPO="$(rmgr repo-identity --host "$HOST")"
 REPO_ID=""

@@ -38,7 +38,8 @@ DevOps repository was available, by the user's choice.
 
 **What Settles It:** the first real Azure DevOps phase reads back each write (the draft PR, its
 ready state, the completed merge with its merge commit, the closed record thread) and confirms
-it; then the "provisional" notes come out of README, CHANGELOG and phase-workflow.
+it; then the "provisional" notes come out of README and phase-workflow, and the next
+CHANGELOG release records the confirmation.
 
 <a id="unk-07"></a>
 
@@ -52,3 +53,18 @@ script itself runs there, but no test shows that a finding reaches the report.
 
 **What Settles It:** a fake scanner keyed on file names rather than paths, run on the Windows
 runner, or a real `osv-scanner` run on a Windows machine.
+
+<a id="unk-08"></a>
+
+## UNK-08 — Can an Azure DevOps completion be pinned to its target branch?
+
+**Kind:** Risk
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `def check_target(`
+
+The completion PATCH pins the source commit (`lastMergeSourceCommit`) but not the target
+branch. `pr-merge` checks the target just before the PATCH and again after, so a retarget in
+between is reported, not prevented. Accepted at plan review (F-30) and raised again at the
+phase review.
+
+**What Settles It:** an Azure DevOps API that binds completion to the target branch, or a
+retarget seen in practice.
