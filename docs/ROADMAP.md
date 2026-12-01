@@ -39,6 +39,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
+| [KI-174](KNOWN_ISSUES.md#ki-174) | The Antigravity smoke run cannot write its results | Almost Always | High |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-152](KNOWN_ISSUES.md#ki-152) | Edge cases in capture.sh and codex-root.sh | Rare | High |
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |

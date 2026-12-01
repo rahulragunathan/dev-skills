@@ -137,6 +137,45 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
+<a id="ki-174"></a>
+
+## KI-174 — The Antigravity smoke run cannot write its results
+
+**Severity:** High
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [smoke-matrix.sh](../tests/smoke-matrix.sh) — `agy) agy -p "$PROMPT"`
+
+### What Happens
+
+Since agy 1.5.20, headless mode auto-denies `write_file` unless `permissions.allow` in agy's
+`settings.json` holds a rule for it. `smoke-matrix.sh agy` passes no permission, so the
+session writes none of its `smoke/*.rc` files and every check after the session's exit fails.
+The plugin's steps are never reached, so the run says nothing about the branch.
+
+### Steps To Reproduce
+
+1. With agy 1.5.20 and no `permissions` in its `settings.json`, run
+   `bash tests/smoke-matrix.sh agy --with-review`.
+2. `session.log` reads "a tool required the "write_file" permission that headless mode cannot
+   prompt for, so it was auto-denied".
+3. Every check but the session's exit fails with "none written"; it should run the steps.
+
+### Example Scenario
+
+The 2.7.0 phase could not run its Antigravity smoke and landed with it recorded as a gap.
+
+### Notes For A Fix
+
+Grant the session write access to the fixture only, through an allow-rule scoped to the
+fixture folder if agy accepts one per run, rather than `--dangerously-skip-permissions`, which
+approves every tool; say in AGENTS.md what agy needs.
+
+**Source:** smoke matrix — Azure DevOps support 2026-12-01.
+
+---
+
 <a id="ki-151"></a>
 
 ## KI-151 — The design-review evidence and grading harness

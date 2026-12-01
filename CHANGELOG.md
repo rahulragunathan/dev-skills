@@ -34,7 +34,7 @@ here — the plugin manifest's version is the only record of them.
 - **Filed**: `ENH-49` (external-review on Windows, the plan's second phase), `KI-169`
   (the design-review tests fail on Windows), `UNK-06` (the Azure DevOps writes against the live
   service), `UNK-07` (the dependency scan on Windows), and from the phase review `KI-170`,
-  `KI-171`, `KI-172`, `KI-173` and `UNK-08`.
+  `KI-171`, `KI-172`, `KI-173` and `UNK-08`, and from the smoke matrix `KI-174`.
 
 ### Fixed
 
