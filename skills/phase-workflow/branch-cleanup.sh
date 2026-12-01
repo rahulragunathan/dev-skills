@@ -33,8 +33,9 @@ done
 [ -n "$PR" ] && [ -n "$REPO" ] && [ -n "$APPROVED_SHA" ] && [ -n "$PHASE_BRANCH" ] && [ -n "$DEFAULT_BRANCH" ] && [ -n "$ORIGIN_URL" ] && [ -n "$ORIGIN_PUSH_URL" ] || usage
 
 # Host calls go through repo_manager.py, beside this script, so the steps read the same on
-# GitHub and Azure DevOps.
-rmgr() { python3 -I -X utf8 "$here/repo_manager.py" "$@" --host "$HOST" --repo "$REPO" ${REPO_ID:+--repo-id "$REPO_ID"}; }
+# GitHub and Azure DevOps. --repo-id goes every time, empty on GitHub: bash 3.2 keeps
+# ${REPO_ID:+--repo-id "$REPO_ID"} as one word.
+rmgr() { python3 -I -X utf8 "$here/repo_manager.py" "$@" --host "$HOST" --repo "$REPO" --repo-id "$REPO_ID"; }
 
 IFS=$'\t' read -r STATE MERGED_HEAD <<< "$(rmgr pr-view --pr "$PR" --fields state,headRefOid)"
 [ "$STATE" = MERGED ] || MERGED_HEAD=""

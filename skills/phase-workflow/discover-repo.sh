@@ -35,8 +35,8 @@ case "$HOST" in
 esac
 REPO="$(rmgr repo-identity --host "$HOST")"
 REPO_ID=""
-# The same call shape as the step scripts; --repo-id is added once REPO_ID is known.
-on_repo() { rmgr "$@" --host "$HOST" --repo "$REPO" ${REPO_ID:+--repo-id "$REPO_ID"}; }
+# The same call shape as the step scripts; --repo-id is empty until REPO_ID is known.
+on_repo() { rmgr "$@" --host "$HOST" --repo "$REPO" --repo-id "$REPO_ID"; }
 [ "$HOST" = github ] || REPO_ID="$(on_repo repo-id)"
 DEFAULT_BRANCH="$(on_repo default-branch)"
 [ -n "$REPO" ] && [ -n "$DEFAULT_BRANCH" ] || { echo "REPO OR DEFAULT BRANCH UNKNOWN — stop"; exit 1; }
