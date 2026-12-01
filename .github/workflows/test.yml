@@ -1,0 +1,52 @@
+# The suites on macOS, Linux and Windows (Git Bash), for every pull request.
+# No secrets and a read-only token: a pull request runs code its author controls.
+name: tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Put python3 on PATH (Windows names it python.exe)
+        if: runner.os == 'Windows'
+        run: |
+          dir="$(dirname "$(command -v python)")"
+          cp "$dir/python.exe" "$dir/python3.exe"
+          python3 -c "import sys; assert sys.version_info >= (3, 9)"
+      - name: Install bats 1.14.0
+        run: |
+          git clone --quiet https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats"
+          git -C "$RUNNER_TEMP/bats" checkout --quiet eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
+          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
+      - name: Git identity for test repositories
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Unit tests
+        run: python3 -X utf8 -m unittest discover tests
+      - name: phase-workflow and project-docs suites
+        run: bats skills/phase-workflow/tests/*.bats skills/project-docs/tests/*.bats
+      - name: external-review and design-review suites
+        # Required on macOS and Linux. Windows support for these two skills is not built yet,
+        # so their Windows run reports but does not fail the job.
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: bats skills/external-review/tests/*.bats skills/design-review/tests/*.bats
