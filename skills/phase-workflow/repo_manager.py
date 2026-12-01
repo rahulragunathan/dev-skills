@@ -119,11 +119,6 @@ class GitHub:
         except json.JSONDecodeError as exc:
             raise Refused(f"gh answered something that is not JSON: {exc}") from None
 
-    @staticmethod
-    def repo_identity() -> str:
-        # From origin, not --repo, so a caller comparing the two learns whether they agree.
-        return GitHub("").json(["repo", "view", origin_url(), "--json", "nameWithOwner"])["nameWithOwner"]
-
     def default_branch(self) -> str:
         return (self.json(["repo", "view", self.repo, "--json", "defaultBranchRef"])
                 .get("defaultBranchRef") or {}).get("name") or ""
@@ -158,6 +153,7 @@ class GitHub:
         run(["gh", "pr", "ready", pr, "-R", self.repo])
 
     def pr_checks(self, pr: str, wait_seconds: float) -> None:
+        # wait_seconds bounds Azure DevOps' polling; gh pr checks --watch keeps its own pace.
         run(["gh", "pr", "checks", pr, "-R", self.repo, "--watch"])
 
     def pr_merge(self, pr: str, method: str, approved_sha: str, base: str | None) -> list[str]:
@@ -186,6 +182,12 @@ class GitHub:
     def pr_publish_record(self, pr: str, gate_sha: str, record: str) -> None:
         run(["gh", "pr", "edit", pr, "-R", self.repo, "--body-file", "-"],
             stdin=f"Review record for {gate_sha}.\n\n{record}\n")
+
+
+def github_identity() -> str:
+    """owner/name of origin, as gh resolves it. From origin, not --repo, so a caller comparing
+    the two learns whether they agree."""
+    return GitHub("").json(["repo", "view", origin_url(), "--json", "nameWithOwner"])["nameWithOwner"]
 
 
 def host_of(url: str) -> str:
@@ -322,8 +324,7 @@ class AzureDevOps:
     def source_tip(self, ref: str) -> str:
         if not re.fullmatch(r"refs/heads/[\w./-]+", ref):
             raise Refused(f"unexpected source ref: {ref!r}")
-        line = run(["git", "ls-remote", "origin", ref]).split("\t", 1)[0].strip()
-        return line
+        return run(["git", "ls-remote", "origin", ref]).split("\t", 1)[0].strip()
 
     def pr_view(self, pr: str, fields: list[str]) -> list[str]:
         data = self.pull_request(pr)
@@ -331,7 +332,7 @@ class AzureDevOps:
             # lastMergeSourceCommit can lag a push, so it must agree with the branch tip.
             deadline = time.monotonic() + self.settle_seconds
             while True:
-                head = (data.get("lastMergeSourceCommit") or {}).get("commitId") or ""
+                head = head_of(data)
                 if head and head == self.source_tip(data.get("sourceRefName") or ""):
                     break
                 if time.monotonic() >= deadline:
@@ -427,7 +428,7 @@ class AzureDevOps:
         if method not in self.STRATEGY:
             raise Refused(f"Azure DevOps {method} is not used: it rewrites the source branch")
         data = self.pull_request(pr)
-        head = (data.get("lastMergeSourceCommit") or {}).get("commitId") or ""
+        head = head_of(data)
         self.check_target(data, base)
         if data.get("status") == "completed":
             return ["MERGED", head, "none", "0"]     # a rerun after a lost response
@@ -463,7 +464,7 @@ class AzureDevOps:
         self.check_target(data, base)
         state = self.STATES.get(data.get("status"), str(data.get("status")))
         pending = "completing" if state == "OPEN" and data.get("completionQueueTime") else "none"
-        return [state, (data.get("lastMergeSourceCommit") or {}).get("commitId") or "", pending, str(rc)]
+        return [state, head_of(data), pending, str(rc)]
 
     MARKER = "<!-- phase-workflow review record -->"
 
@@ -482,6 +483,11 @@ class AzureDevOps:
             self.invoke("POST", "pullRequestThreads",
                         {"comments": [{"parentCommentId": 0, "content": content, "commentType": 1}],
                          "status": "closed"}, **route)
+
+
+def head_of(data: dict) -> str:
+    """An Azure DevOps PR's head: the source commit of its last merge, or empty."""
+    return (data.get("lastMergeSourceCommit") or {}).get("commitId") or ""
 
 
 def strip_heads(ref: str) -> str:
@@ -531,20 +537,21 @@ def parse(argv: list[str]) -> argparse.Namespace:
         value = getattr(args, name)
         if value is not None and not re.fullmatch(r"[0-9a-f]{7,64}", value):
             ap.error(f"--{name.replace('_', '-')} must be a commit SHA")
-    needs = {"pr-create": ["base", "head", "title_file", "body_file"], "pr-view": ["pr", "fields"],
-             "pr-ready": ["pr"], "pr-checks": ["pr"], "pr-merge": ["pr", "method", "approved_sha"],
-             "pr-publish-record": ["pr", "gate_sha", "record_file"]}
-    if args.host == "azure" and args.operation not in ("repo-identity", "repo-id"):
-        needs.setdefault(args.operation, []).append("repo_id")
-    if args.host == "azure" and args.operation == "pr-merge":
-        needs["pr-merge"].append("base")
+    op = args.operation
+    required = {"pr-create": ["base", "head", "title_file", "body_file"], "pr-view": ["pr", "fields"],
+                "pr-ready": ["pr"], "pr-checks": ["pr"], "pr-merge": ["pr", "method", "approved_sha"],
+                "pr-publish-record": ["pr", "gate_sha", "record_file"]}.get(op, [])
+    if op not in ("host", "repo-identity"):
+        required = ["repo", *required]
+    if args.host == "azure" and op not in ("host", "repo-identity", "repo-id"):
+        required.append("repo_id")      # every call names the repository by its GUID
+    if args.host == "azure" and op == "pr-merge":
+        required.append("base")         # the target branch is checked before completion
     if args.repo_id is not None and not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.repo_id):
         ap.error("--repo-id must be a repository GUID")
     if args.operation == "repo-id" and args.host != "azure":
         ap.error("repo-id is for Azure DevOps")
-    if args.operation not in ("host", "repo-identity"):
-        needs.setdefault(args.operation, []).insert(0, "repo")
-    missing = [n for n in needs.get(args.operation, []) if getattr(args, n) is None]
+    missing = [n for n in required if getattr(args, n) is None]
     if missing:
         ap.error(f"{args.operation} needs --{', --'.join(m.replace('_', '-') for m in missing)}")
     return args
@@ -560,7 +567,7 @@ def main(argv: list[str]) -> int:
             print(host_of(origin_url()))
             return 0
         if op == "repo-identity":
-            print(GitHub.repo_identity() if args.host == "github" else azure_identity(origin_url()))
+            print(github_identity() if args.host == "github" else azure_identity(origin_url()))
             return 0
         if args.host == "github":
             host = GitHub(args.repo)

@@ -35,12 +35,13 @@ case "$HOST" in
 esac
 REPO="$(rmgr repo-identity --host "$HOST")"
 REPO_ID=""
-[ "$HOST" = github ] || REPO_ID="$(rmgr repo-id --host "$HOST" --repo "$REPO")"
-on_repo() { if [ -n "$REPO_ID" ]; then rmgr "$@" --repo-id "$REPO_ID"; else rmgr "$@"; fi; }
-DEFAULT_BRANCH="$(on_repo default-branch --host "$HOST" --repo "$REPO")"
+# The same call shape as the step scripts; --repo-id is added once REPO_ID is known.
+on_repo() { rmgr "$@" --host "$HOST" --repo "$REPO" ${REPO_ID:+--repo-id "$REPO_ID"}; }
+[ "$HOST" = github ] || REPO_ID="$(on_repo repo-id)"
+DEFAULT_BRANCH="$(on_repo default-branch)"
 [ -n "$REPO" ] && [ -n "$DEFAULT_BRANCH" ] || { echo "REPO OR DEFAULT BRANCH UNKNOWN — stop"; exit 1; }
 git check-ref-format "refs/heads/$DEFAULT_BRANCH"
-METHODS="$(on_repo merge-methods --host "$HOST" --repo "$REPO")"
+METHODS="$(on_repo merge-methods)"
 MERGE_METHOD="${METHODS%% *}"
 case "$MERGE_METHOD" in squash|rebase|merge) ;; *) echo "NO ALLOWED MERGE METHOD — stop"; exit 1 ;; esac
 git fetch -q origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"

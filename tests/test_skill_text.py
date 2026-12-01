@@ -997,3 +997,16 @@ class SkillDirTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Utf8StdioTest(unittest.TestCase):
+    def test_every_copy_of_utf8_stdio_is_the_same(self):
+        # Fails if one module's copy of utf8_stdio drifts from the others: modules never import a
+        # sibling, so each keeps its own copy, and a fix to one must reach all of them.
+        bodies = {}
+        for module in sorted(ROOT.glob("skills/*/*.py")):
+            m = re.search(r"^def utf8_stdio\(\).*?(?=^\S)", module.read_text(encoding="utf-8"), re.M | re.S)
+            if m:
+                bodies[module.relative_to(ROOT).as_posix()] = m.group(0).rstrip()
+        self.assertGreaterEqual(len(bodies), 6, bodies.keys())
+        self.assertEqual(len(set(bodies.values())), 1, sorted(bodies))

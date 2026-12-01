@@ -35,11 +35,11 @@ rmgr() { python3 -I -X utf8 "$here/repo_manager.py" "$@" --host "$HOST" --repo "
 pr_head() { rmgr pr-view --pr "$PR" --fields headRefOid; }
 [ "$(git rev-parse HEAD)" = "$GATE_SHA" ] && [ "$(pr_head)" = "$GATE_SHA" ] \
   || { echo "HEAD MOVED SINCE THE GATE — stop"; exit 1; }
-# The record names the head it was reviewed at, so a later push shows it is stale. It is
-# checked here before the host is called, so a failed read publishes nothing; repo_manager.py
-# then sends it on stdin, so no copy is left on disk.
-RECORD="$(cat "$RECORD_FILE")" && [ -n "$RECORD" ] || { echo "CANNOT READ THE REVIEW RECORD — nothing published"; exit 1; }
-rmgr pr-publish-record --pr "$PR" --gate-sha "$GATE_SHA" --record-file "$RECORD_FILE"
+# The record names the head it was reviewed at, so a later push shows it is stale.
+# repo_manager.py reads it whole before calling the host, so an empty or unreadable record
+# publishes nothing, and sends it on stdin, so no copy is left on disk.
+rmgr pr-publish-record --pr "$PR" --gate-sha "$GATE_SHA" --record-file "$RECORD_FILE" \
+  || { echo "CANNOT PUBLISH THE REVIEW RECORD — see the reason above"; exit 1; }
 # Detection, not prevention: a head that differs from the gate's afterwards is reported.
 AFTER="$(pr_head)" || AFTER=""
 case "$AFTER" in

@@ -41,8 +41,8 @@ import re
 import shlex
 import shutil
 import subprocess
-import tempfile
 import sys
+import tempfile
 
 # The lockfiles osv-scanner reads exactly, by ecosystem. requirements*.txt is
 # best effort: only its exactly pinned lines are scanned, and the rest are gaps.
