@@ -69,7 +69,7 @@ def utf8_stdio() -> None:
 
 
 # What may reach az's command line: no spaces, quotes or cmd.exe metacharacters (& | < > ^ % !).
-AZ_TOKEN = re.compile(r"[A-Za-z0-9._:/=@+~-]+")
+AZ_TOKEN = re.compile(r"[A-Za-z0-9._:/=@+~,-]+")
 
 
 def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> str:
@@ -85,12 +85,14 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         if bad:
             raise Refused(f"refusing to pass {bad[0]!r} to {argv[0]} through cmd.exe")
         command = f'cmd /d /s /c ""{exe}" {" ".join(argv[1:])}"'
-    done = subprocess.run(command, input=stdin, capture_output=True, text=True, cwd=cwd,
-                          encoding="utf-8", errors="replace")
+    # Bytes, not text: in text mode Windows would turn each \n of stdin into \r\n.
+    done = subprocess.run(command, input=None if stdin is None else stdin.encode("utf-8"),
+                          capture_output=True, cwd=cwd)
+    out = done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     if done.returncode != 0:
-        detail = done.stderr.strip() or f"exit {done.returncode}"
+        detail = done.stderr.decode("utf-8", errors="replace").strip() or f"exit {done.returncode}"
         raise Refused(f"{' '.join(argv[:2])} failed: {detail}")
-    return done.stdout
+    return out
 
 
 def origin_url() -> str:

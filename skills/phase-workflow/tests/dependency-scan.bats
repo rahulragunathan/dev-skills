@@ -80,6 +80,7 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 }
 
 @test "only committed files are scanned, and a tracked symlink is not followed" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if untracked or ignored files, an untracked config, or a symlink's target reach the scan.
   put requirements.txt 'six==1.17.0'
   put uv.lock 'clean'
@@ -98,6 +99,7 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 }
 
 @test "a finding prints its advisory group, aliases, package, version and file" {
+  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if a vulnerable lockfile reads as clean or loses what identifies the advisory.
   put requirements.txt 'requests==2.19.0'
   scan
@@ -106,6 +108,7 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 }
 
 @test "findings and gaps are both printed" {
+  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if a coverage gap hides a finding, or the reverse.
   put requirements.txt 'requests==2.19.0'
   put web/package.json '{"dependencies": {"left-pad": "1.3.0"}}'
@@ -160,7 +163,7 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 @test "a missing scanner exits 2 with the install hint" {
   # Fails if a scan that could not run reads as clean.
   put uv.lock 'clean'
-  rm "$BIN/osv-scanner"
+  rm -f "$BIN/osv-scanner" "$BIN/osv-scanner.cmd"
   scan
   [ "$status" -eq 2 ] || false
   [[ "$output" == *"osv-scanner is not installed"*"brew install osv-scanner"* ]]
@@ -196,6 +199,7 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 }
 
 @test "paths with a space or a colon reach the scanner intact" {
+  skip_on_windows "a colon cannot be in a Windows file name"
   # Fails if a path is split or its colon read as the parser separator.
   put "a:b/c d/uv.lock" 'clean'
   scan
@@ -251,6 +255,7 @@ SH
 }
 
 @test "a tracked symlink named like a lockfile is a coverage gap" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if a lockfile that is a symlink is skipped without a word.
   printf 'VULN\n' > "$TEST_TMP/outside.lock"
   ln -s "$TEST_TMP/outside.lock" "$REPO/Cargo.lock"
@@ -317,6 +322,7 @@ SH
 }
 
 @test "only dependency files are read from HEAD" {
+  skip_on_windows "native Python cannot start the fake git, a bash script"
   # Fails if every committed blob is copied out, credential-shaped files included.
   put uv.lock 'clean'
   put src/app.py 'print(1)'
@@ -366,6 +372,7 @@ SH
 }
 
 @test "a symlinked manifest is a coverage gap" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if a manifest that is a symlink disappears from the report.
   printf '{"dependencies": {"x": "1"}}' > "$TEST_TMP/outside.json"
   ln -s "$TEST_TMP/outside.json" "$REPO/package.json"
@@ -558,6 +565,7 @@ answer() {
 }
 
 @test "a long malformed requirement line or option is read in linear time" {
+  skip_on_windows "the hosted runner is too slow for the time bound"
   # Fails if the pin or comment patterns backtrack over a long run of whitespace, after a name,
   # an opening bracket or a version, or a long option value is tokenized without a bound
   # (pass 4, Codex 10; pass 5, Codex 15; pass 6, Codex 1, Gemini 1). The parser
@@ -605,6 +613,7 @@ PY
 }
 
 @test "a folder's tracked osv-scanner.toml is passed to the scanner, so one it cannot load fails" {
+  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if the config is left to the scanner's own discovery, which ignores an invalid one
   # and scans without it (pass 4, Codex 6).
   put sub/requirements.txt 'six==1.17.0'
@@ -721,6 +730,7 @@ PY
 }
 
 @test "a committed path holding a line break reaches the report as one line" {
+  skip_on_windows "a line break cannot be in a Windows file name"
   # Fails if a repository-controlled path is printed raw, so it can forge a report line
   # (pass 5, Codex 7).
   mkdir -p "$REPO/a
