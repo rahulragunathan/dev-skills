@@ -48,6 +48,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-168](KNOWN_ISSUES.md#ki-168) | Edge cases in the smoke matrix | Rare | High |
 | [KI-170](KNOWN_ISSUES.md#ki-170) | The origin URL repo_manager.py reads can differ from the one git uses | Rare | High |
 | [KI-171](KNOWN_ISSUES.md#ki-171) | Windows edge cases in the phase-workflow and project-docs helpers | Rare | High |
+| [KI-173](KNOWN_ISSUES.md#ki-173) | Edge cases in repo_manager.py's merge loop, checks and diagnostics | Rare | High |
 | [KI-166](KNOWN_ISSUES.md#ki-166) | A review with one eligible reviewer still probes the other | Likely | Medium |
 | [KI-167](KNOWN_ISSUES.md#ki-167) | The documented-call tests skip Python helpers and stop at --help | Likely | Medium |
 | [KI-172](KNOWN_ISSUES.md#ki-172) | Edge cases in repo_manager.py's Azure DevOps side | Rare | Medium |

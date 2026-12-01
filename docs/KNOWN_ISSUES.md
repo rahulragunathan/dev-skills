@@ -504,8 +504,13 @@ Six Windows cases the 2.7.0 work left open:
 - `roadmap.py` checks a resolved citation path written with backslashes against a credential
   pattern that splits on `/`.
 - `name_check.py`'s `through_symlink` splits a path on `/` only.
-- On Windows, `TemporaryDirectory()` ignores its 0700 mode on every Python version, so
-  `repo_manager.py`'s request file inherits the temporary folder's ACL.
+- On Windows, `TemporaryDirectory()` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
+  ignores its 0700 mode, so `repo_manager.py`'s request file inherits the temporary folder's
+  ACL; later versions restrict it.
+- `find_program()` accepts a drive-relative PATH entry (`\tools`) as absolute on Python 3.9
+  to 3.12, drops a quoted entry (`"C:\Program Files\GitHub CLI"`) that `shutil.which()` read,
+  and refuses a `.cmd` under a folder holding `&` or `^`, which cmd.exe reads correctly inside
+  quotes. No test makes a planted program compete with the configured one.
 - `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
   page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
   whose name holds a backslash or drive letter.
@@ -528,6 +533,58 @@ recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 
 the review scratchpad), and refuse undecodable `az` output instead of replacing it.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-173"></a>
+
+## KI-173 — Edge cases in repo_manager.py's merge loop, checks and diagnostics
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `def outcome(`
+
+### What Happens
+
+Found by the third review pass, after the loop's stop rule:
+
+- The diagnostic redactor strips URL queries only for a lower-case `http` or `https` scheme,
+  and keeps any user and password in a URL it shortens.
+- A merge whose reads stay stale past the settle time ends `OPEN none 0`: an exit field of 0
+  for a PR that is neither merged nor completing.
+- `--poll-seconds` accepts negative and non-finite values (a traceback), treats `0` as the
+  default, and the merge loop sleeps the full interval past its deadline.
+- A policy list holding `null` or a row without a configuration raises or is skipped, and a
+  policy reply with no `value` reads as no policies.
+- A queued build whose policy sets `manualQueueOnly` is waited on, though it needs a person.
+- A record thread reopened between the thread list and the comment update has its first
+  comment overwritten.
+- An Azure DevOps organisation segment is checked only as a command token, so `..` reaches the
+  `--org` URL's path.
+- Tests: no case for a Build or Status known only by type id, a running policy of another
+  type, or an unknown PR status in `pr-merge`.
+
+### Steps To Reproduce
+
+1. Make a fake `gh pr checks` fail and print `HTTPS://ci.example.invalid/run?token=x`.
+2. Run `repo_manager.py pr-checks --host github --repo owner/name --pr 7`.
+3. The output holds `token=x`; it should not.
+
+### Example Scenario
+
+A CI link carrying a short-lived token reaches a phase transcript, or a merge that never
+confirmed reads as a clean exit.
+
+### Notes For A Fix
+
+Parse URLs case-insensitively and drop user info, queries and fragments; return exit field 1
+for any outcome other than MERGED or completing; validate `--poll-seconds` and clamp sleeps;
+validate every policy row and the reply envelope; read `manualQueueOnly`; publish a changed
+record in a new closed thread; check the organisation name against Azure's rules.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review pass 3, Azure DevOps support 2026-12-01.
 
 ---
 
@@ -625,8 +682,9 @@ Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
   hosts in the scp form, a repository whose name ends in `.git`, and a branch name with `+`.
 - The step scripts split tab-separated fields with `IFS=$'\t' read`, which merges two tabs, so
   an empty field in the middle shifts the rest.
-- Project and policy lists stop at a page shorter than the page size, and follow no
-  continuation token, so a short page with more after it hides the rest.
+- The project list stops at a page shorter than the page size and follows no continuation
+  token; the effective merge-policy and PR policy lists are read in one request each, so a
+  full first page hides the rest.
 - `pr-view` maps a completed PR with no merge commit yet to `MERGED`; `release-tag.sh` then
   stops without tagging, and resuming at §4 step 5 repeats until the commit appears.
 
