@@ -5,6 +5,7 @@
 
 Operations and what each prints:
 
+    host                 github or azure, from origin's URL; anything else is refused
     repo-identity        origin's repository as owner/name (GitHub) or org/project/repo (Azure
                          DevOps), read from the origin URL
     repo-id              Azure DevOps only: the repository's GUID, which every later call names
@@ -116,9 +117,10 @@ class GitHub:
         except json.JSONDecodeError as exc:
             raise Refused(f"gh answered something that is not JSON: {exc}") from None
 
-    def repo_identity(self) -> str:
+    @staticmethod
+    def repo_identity() -> str:
         # From origin, not --repo, so a caller comparing the two learns whether they agree.
-        return self.json(["repo", "view", origin_url(), "--json", "nameWithOwner"])["nameWithOwner"]
+        return GitHub("").json(["repo", "view", origin_url(), "--json", "nameWithOwner"])["nameWithOwner"]
 
     def default_branch(self) -> str:
         return (self.json(["repo", "view", self.repo, "--json", "defaultBranchRef"])
@@ -182,6 +184,21 @@ class GitHub:
     def pr_publish_record(self, pr: str, gate_sha: str, record: str) -> None:
         run(["gh", "pr", "edit", pr, "-R", self.repo, "--body-file", "-"],
             stdin=f"Review record for {gate_sha}.\n\n{record}\n")
+
+
+def host_of(url: str) -> str:
+    """github or azure, by origin's exact hostname; Refused for any other host."""
+    if re.fullmatch(r"[^@/]+@github\.com:[^/]+/[^/]+", url.strip()):
+        return "github"
+    try:
+        azure_identity(url)
+        return "azure"
+    except Refused:
+        pass
+    parsed = urllib.parse.urlsplit(url.strip())
+    if parsed.scheme in ("https", "ssh") and (parsed.hostname or "").lower() == "github.com":
+        return "github"
+    raise Refused("origin is neither a GitHub nor an Azure DevOps repository")
 
 
 def azure_identity(url: str) -> str:
@@ -273,9 +290,6 @@ class AzureDevOps:
             raise Refused(f"repository {self.name!r} not found in {self.project}"
                           + (f" with id {self.repo_id}" if self.repo_id else ""))
         return found[0]
-
-    def repo_identity(self) -> str:
-        return azure_identity(origin_url())
 
     def repo_id_of(self) -> str:
         return self.repository()["id"]
@@ -485,11 +499,11 @@ def read_record(path: str) -> str:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     ap = Parser(prog="repo_manager.py")
-    ap.add_argument("operation", choices=["repo-identity", "repo-id", "default-branch", "merge-methods",
+    ap.add_argument("operation", choices=["host", "repo-identity", "repo-id", "default-branch", "merge-methods",
                                           "pr-create", "pr-view", "pr-ready", "pr-checks",
                                           "pr-merge", "pr-publish-record"])
     ap.add_argument("--host", choices=["github", "azure"], default="github")
-    ap.add_argument("--repo", required=True)
+    ap.add_argument("--repo")
     ap.add_argument("--repo-id")
     ap.add_argument("--pr")
     ap.add_argument("--fields")
@@ -526,6 +540,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
         ap.error("--repo-id must be a repository GUID")
     if args.operation == "repo-id" and args.host != "azure":
         ap.error("repo-id is for Azure DevOps")
+    if args.operation not in ("host", "repo-identity"):
+        needs.setdefault(args.operation, []).insert(0, "repo")
     missing = [n for n in needs.get(args.operation, []) if getattr(args, n) is None]
     if missing:
         ap.error(f"{args.operation} needs --{', --'.join(m.replace('_', '-') for m in missing)}")
@@ -536,14 +552,19 @@ def main(argv: list[str]) -> int:
     utf8_stdio()
     args = parse(argv)
     try:
+        op = args.operation
+        # These two read origin, so they need no --repo.
+        if op == "host":
+            print(host_of(origin_url()))
+            return 0
+        if op == "repo-identity":
+            print(GitHub.repo_identity() if args.host == "github" else azure_identity(origin_url()))
+            return 0
         if args.host == "github":
             host = GitHub(args.repo)
         else:
             host = AzureDevOps(args.repo, args.repo_id, args.settle_seconds)
-        op = args.operation
-        if op == "repo-identity":
-            print(host.repo_identity())
-        elif op == "repo-id":
+        if op == "repo-id":
             print(host.repo_id_of())
         elif op == "default-branch":
             print(host.default_branch())

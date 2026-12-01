@@ -10,6 +10,34 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+### Added
+
+- **phase-workflow runs on Azure DevOps.** A new `repo_manager.py` makes every host call for the
+  step scripts, through `gh` on GitHub and `az` (with its `azure-devops` extension) on Azure
+  DevOps, and prints GitHub's field names and values for both. The phase record gains `HOST`
+  and `REPO_ID` (the repository's GUID); a record without `HOST` is a GitHub phase. On Azure
+  DevOps: only squash or a merge commit is chosen, never rebase, which rewrites the source
+  branch; only enabled, blocking branch policies count; completion is pinned to the approved
+  head, without policy bypass, and read back; a pending policy ends the merge attempt with its
+  name; the review record goes in a PR thread created closed, since descriptions hold 4,000
+  characters. Every `az` argument is a plain token: no project or repository name, title or
+  body is ever on its command line. Creating, readying, merging and the record thread are
+  provisional until a real phase confirms each one.
+- **`discover-repo.sh`**: phase start's discovery, on either host, as one script.
+- **CI**: a GitHub Actions workflow runs the suites on macOS, Linux and Windows (Git Bash) for
+  every pull request, with a read-only token, no secrets and pinned actions.
+
+### Fixed
+
+- **The phase-workflow and project-docs helpers run on Windows.** They read and write UTF-8
+  with LF line endings whatever the locale (Windows uses cp1252, and print() writes CRLF).
+  `roadmap.py init` and `close` no longer call `signal.pthread_sigmask`, which Windows lacks.
+  `name_check.py` keeps repository paths in POSIX form, so on Windows it reports missing
+  scripts again, and no longer takes every file for a symlink when Windows expands short
+  folder names. `.gitattributes` keeps LF line endings in a Windows checkout.
+- **`publish-release.sh --check-origin` accepts Azure DevOps's own HTTPS form**,
+  `https://<org>@dev.azure.com/<org>/...`. Any other HTTPS user is still a credential.
+
 ## [2.6.0] - 2026-11-30 — pre-setup
 
 ### Added

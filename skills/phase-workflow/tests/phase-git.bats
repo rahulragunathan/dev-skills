@@ -264,8 +264,7 @@ win_shim() {
   # compares `git remote get-url --push`; a preflight that records
   # `--push --all` hands it a different shape, and only the merge gate finds
   # out. Brittle to rewording on purpose: the two must be edited together.
-  local skill; skill="$(dirname "$PUBLISH")/SKILL.md"
-  grep -q 'ORIGIN_PUSH_URL="\$(git remote get-url --push origin)"' "$skill"
+  grep -q 'ORIGIN_PUSH_URL="\$(git remote get-url --push origin)"' "$(dirname "$PUBLISH")/discover-repo.sh"
 }
 
 @test "restore: a SHA that is not HEAD is refused before anything is mutated" {
@@ -519,7 +518,7 @@ ki46_orphan() {
 @test "KI-53: the phase-start refspec survives zsh parameter modifiers" {
   command -v zsh >/dev/null || skip "zsh is not installed"
   local refspec
-  refspec=$(grep -o '"+refs/heads/[^"]*"' "$(dirname "$PUBLISH")/SKILL.md" | head -1)
+  refspec=$(grep -o '"+refs/heads/[^"]*"' "$(dirname "$PUBLISH")/discover-repo.sh" | head -1)
   [ -n "$refspec" ] || false
   run zsh -c "DEFAULT_BRANCH=main; printf '%s' $refspec"
   [ "$output" = "+refs/heads/main:refs/remotes/origin/main" ]

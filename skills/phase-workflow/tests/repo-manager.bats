@@ -437,3 +437,54 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$(ls "$TEST_TMP"/in-*-pullRequestThreads-POST.json | wc -l | tr -d ' ')" = 1 ] || false
   ls "$TEST_TMP"/in-*-pullRequestThreadComments-PATCH.json
 }
+
+# --- host detection and the phase-start discovery ----------------------------------------------
+
+@test "host: origin's hostname picks GitHub or Azure DevOps exactly, and anything else is refused" {
+  # Fails if the host is matched as a substring, or an unknown host falls through to one of them.
+  azure_fixture
+  for pair in "git@github.com:owner/name.git github" "https://github.com/owner/name azure-not" \
+              "https://dev.azure.com/contoso/p/_git/r azure" "git@ssh.dev.azure.com:v3/contoso/p/r azure"; do
+    set -- $pair
+    git remote set-url origin "$1"
+    run python3 -I -X utf8 "$RM_PY" host
+    case "$2" in
+      azure-not) [ "$output" = github ] || { echo "$1: $output"; false; } ;;
+      *) [ "$output" = "$2" ] || { echo "$1: $output"; false; } ;;
+    esac
+  done
+  for url in "https://gitlab.com/owner/name" "https://github.com.evil.example/owner/name"; do
+    git remote set-url origin "$url"
+    run python3 -I -X utf8 "$RM_PY" host
+    [ "$status" -eq 1 ] || { echo "$url: $output"; false; }
+  done
+}
+
+@test "discover-repo.sh: on Azure DevOps it records the host, the GUID and the first allowed method" {
+  # Fails if the phase-start discovery omits HOST or REPO_ID, or picks a method the policies
+  # do not allow.
+  azure_fixture
+  git remote set-url origin "https://dev.azure.com/contoso/Example%20Project/_git/web%20app"
+  FAKE_AZ_POLICIES='[{"isEnabled":true,"isBlocking":true,"type":{"displayName":"Require a merge strategy"},"settings":{"allowNoFastForward":true}}]' \
+    run bash "$(dirname "$RM_PY")/discover-repo.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *$'\nHOST=azure\n'* ]] || { echo "$output"; false; }
+  [[ "$output" == *$'\nREPO=contoso/Example Project/web app\n'* ]] || false
+  [[ "$output" == *$'\nREPO_ID='"$GUID"$'\n'* ]] || false
+  [[ "$output" == *$'\nDEFAULT_BRANCH=main\n'* ]] || false
+  [[ "$output" == *$'\nMERGE_METHOD=merge'* ]]
+}
+
+@test "discover-repo.sh: on GitHub it records an empty REPO_ID and gh's first allowed method" {
+  # Fails if the GitHub discovery changes: the repository from origin, its default branch, and
+  # squash, rebase, merge in that order.
+  azure_fixture
+  git remote set-url origin "git@github.com:owner/name.git"
+  local native="$BARE"; command -v cygpath >/dev/null && native="$(cygpath -m "$BARE")"
+  git config "url.$native.insteadOf" "git@github.com:owner/name.git"
+  FAKE_GH_OUT_1='{"nameWithOwner":"owner/name"}' FAKE_GH_OUT_2='{"defaultBranchRef":{"name":"main"}}' \
+  FAKE_GH_OUT_3='{"allow_squash_merge":false,"allow_rebase_merge":true,"allow_merge_commit":true}' \
+    run bash "$(dirname "$RM_PY")/discover-repo.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *$'\nHOST=github\nREPO=owner/name\nREPO_ID=\nDEFAULT_BRANCH=main\nMERGE_METHOD=rebase'* ]]
+}

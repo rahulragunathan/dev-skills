@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
     --repo) val "${2-}"; REPO="$2"; shift 2 ;;
     --record-file) val "${2-}"; RECORD_FILE="$2"; shift 2 ;;
     --host) val "${2-}"; HOST="$2"; shift 2 ;;
-    --repo-id) val "${2-}"; REPO_ID="$2"; shift 2 ;;
+    --repo-id) [ $# -ge 2 ] || usage; case "$2" in -*) usage ;; esac; REPO_ID="$2"; shift 2 ;;   # empty on GitHub
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac

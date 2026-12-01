@@ -16,6 +16,14 @@ A helper beside this file is `${SKILL_DIR}/<name>`, and one in a sibling skill i
 Claude Code and Codex name a plugin's skill `<plugin>:<skill>`; Antigravity loads the same
 skill under `<skill>` alone.
 
+**Two hosts, one procedure.** The steps run on GitHub (`gh`) and on Azure DevOps (`az` with its
+`azure-devops` extension, signed in with `az login`). `repo_manager.py`, beside this file,
+makes every host call, and the phase record's `HOST` and `REPO_ID` (the repository's GUID,
+empty on GitHub) tell it where. On Windows, run the blocks in Git Bash, with a real `python3` on
+`PATH`, not the Microsoft Store stub. On Azure DevOps, creating, readying, merging and the
+review-record thread are provisional: read each result back the first time it runs on a
+repository.
+
 Phase-based development for solo projects. One feature branch per phase, cut `--no-track` from the repository's detected default branch (§2 step 1). **Work is committed per task as it goes, onto a draft pull request opened at phase start.** The PR is the gate: it goes ready-for-review at phase end, and sign-off is what authorizes the merge. Four checkpoints: **plan review** (before the user approves the plan), **phase start** (after approval), **phase end** (retrospective + hand-off), **post-sign-off** (merge cycle).
 
 The rules below are this skill's defaults. Where the user's or the project's own standards say something different, theirs win; otherwise both apply.
@@ -56,26 +64,13 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 
 1. **Preflight before any phase-start mutation.** The blocks in this skill run under bash or zsh, so they avoid the constructs the two read differently. Replace angle-bracket placeholders before running them. Quote each value as the top of this file says. Run from the repo root. Stop on any failed command. Resolve each ref to a commit once and act on that commit. Use compare-and-swap for each ref write or deletion.
 
-   **Initial discovery.** Run this block once at phase start, as one command: it prints the values step 3 records. Later steps take those values from `docs/PHASE_RECORD.md` as literal arguments; they do not re-run discovery, and no step reads a variable an earlier command set. `gh` must be installed and able to read the repository and its merge settings. Resolve the repository from `origin`, not an upstream setting.
+   **Initial discovery.** Run this block once at phase start, as one command: it prints the values step 3 records. Later steps take those values from `docs/PHASE_RECORD.md` as literal arguments; they do not re-run discovery, and no step reads a variable an earlier command set. The host's CLI (`gh`, or `az` with its `azure-devops` extension) must be installed and able to read the repository and its merge settings. The repository is resolved from `origin`, not an upstream setting.
 
    ```bash
-   set -euo pipefail
-   command -v gh >/dev/null || { echo "GH MISSING — stop"; exit 1; }
-   ORIGIN_URL="$(git remote get-url origin)"
-   ORIGIN_PUSH_URL="$(git remote get-url --push origin)"
-   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-release.sh" \
-     --check-origin "$ORIGIN_URL" "$ORIGIN_PUSH_URL"
-   REPO="$(gh repo view "$ORIGIN_URL" --json nameWithOwner --jq .nameWithOwner)"
-   DEFAULT_BRANCH="$(gh repo view "$REPO" --json defaultBranchRef --jq '.defaultBranchRef.name // empty')"
-   [ -n "$REPO" ] && [ -n "$DEFAULT_BRANCH" ] || { echo "REPO OR DEFAULT BRANCH UNKNOWN — stop"; exit 1; }
-   git check-ref-format "refs/heads/$DEFAULT_BRANCH"
-   MERGE_METHOD="$(gh api "repos/$REPO" --jq 'if .allow_squash_merge then "squash" elif .allow_rebase_merge then "rebase" elif .allow_merge_commit then "merge" else empty end')"
-   case "$MERGE_METHOD" in squash|rebase|merge) ;; *) echo "NO ALLOWED MERGE METHOD — stop"; exit 1 ;; esac
-   git fetch origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
-   git rev-parse --verify "refs/remotes/origin/$DEFAULT_BRANCH^{commit}"
-   printf 'ORIGIN_URL=%s\nORIGIN_PUSH_URL=%s\nREPO=%s\nDEFAULT_BRANCH=%s\nMERGE_METHOD=%s\n' \
-     "$ORIGIN_URL" "$ORIGIN_PUSH_URL" "$REPO" "$DEFAULT_BRANCH" "$MERGE_METHOD"
+   bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/discover-repo.sh"
    ```
+
+   It prints `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `HOST`, `REPO`, `REPO_ID`, `DEFAULT_BRANCH` and `MERGE_METHOD`, or stops with the reason. On Azure DevOps, `MERGE_METHOD` is `squash` or `merge` (a merge commit), never `rebase`, which rewrites the source branch there.
 
    **One-time branch creation.** Create the branch, then write and commit the phase record on it (step 3), then publish it. The record is written after the clean-tree check, so it never trips it. Never re-create the branch on resume. If publication fails, inspect the existing local branch and retry only its push.
 
@@ -97,15 +92,18 @@ The plan the user sees is always the **revised** one. Reviewing after approval i
 2. **Open the draft PR immediately after the first task is committed.** Keep the phase diff available for review as later tasks land.
 
    ```bash
-   gh pr create --draft --base "<DEFAULT_BRANCH>" --head "feature/<slug>" \
-     --title "<phase name>" --body-file <file>
+   python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/repo_manager.py" pr-create \
+     --host "<HOST>" --repo "<REPO>" --repo-id "<REPO_ID>" --base "<DEFAULT_BRANCH>" \
+     --head "feature/<slug>" --title-file "<file holding the phase name>" --body-file "<file>"
    ```
+
+   It prints the PR number. On Azure DevOps the description holds at most 4,000 characters.
 
    Body ends with one line naming the tool that ran the phase, such as
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)`, or the same line naming
    Codex or Antigravity. The review record that replaces the body at the gate ends with it too.
 
-3. **Record exactly one allowed merge method at phase start.** The preflight selects `squash`, then `rebase`, then `merge`, taking the first allowed method. Persist `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `REPO`, `DEFAULT_BRANCH`, `PHASE_BRANCH` and that selection in **`docs/PHASE_RECORD.md`**, committed on the new branch before its first push — that file is the phase record, linked from `ROADMAP.md` where the repository has one, and it holds the phase in flight only. Overwrite it at each phase start rather than appending: one record per phase accumulating is the phase ledger the roadmap rules forbid. When no phase is in flight its body is the single line `No phase in flight.`, so the pointer never dangles. The phase's last commit puts that line back (§3 step 7), so the default branch carries it between phases, and §4 reads the recorded values from that commit's parent. Preserve that record across sessions. If the user specifies another method, verify it is allowed before selecting it. Later checks do not replace this record. At the merge, pass the recorded method to `merge.sh` as `--merge-method`. A disabled method ends the merge attempt; do not silently substitute one. Repo rules and required reviews still apply.
+3. **Record exactly one allowed merge method at phase start.** The preflight selects `squash`, then `rebase`, then `merge`, taking the first allowed method. Persist `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `HOST`, `REPO`, `REPO_ID`, `DEFAULT_BRANCH`, `PHASE_BRANCH` and that selection in **`docs/PHASE_RECORD.md`**, committed on the new branch before its first push — that file is the phase record, linked from `ROADMAP.md` where the repository has one, and it holds the phase in flight only. Overwrite it at each phase start rather than appending: one record per phase accumulating is the phase ledger the roadmap rules forbid. When no phase is in flight its body is the single line `No phase in flight.`, so the pointer never dangles. The phase's last commit puts that line back (§3 step 7), so the default branch carries it between phases, and §4 reads the recorded values from that commit's parent. Preserve that record across sessions. If the user specifies another method, verify it is allowed before selecting it. Later checks do not replace this record. At the merge, pass the recorded method to `merge.sh` as `--merge-method`. A disabled method ends the merge attempt; do not silently substitute one. Repo rules and required reviews still apply.
 
 4. **Land the plan's diagram generators.** `design-review` builds them into the scratchpad at §1, because §1 runs before this branch exists, and the plan's front matter records their filenames. Copy **every** generator the plan recorded into `docs/` as this phase's first task **and commit it**. That commit is the baseline `design-review phase` compares against at §3 step 2. Skip this step entirely when the plan recorded none, which is the no-`drawio` path.
 5. **Roadmap files are not seeded.** If the user asks for them, `project-docs` sets them up with `roadmap.py init`.
@@ -315,7 +313,7 @@ what remains expired.
    - Every finding fixed here gets a failing test first, with its `Red:` line; a document fix gives the source it was checked against instead. Run step 3's check on those tests before the next pass, and again before the gate.
 6. **Post-fix drift re-check — narrow, and inside the loop.** Step 5's fixes change code after step 4 declared the docs true, so each round of fixes re-checks what it touched before it is committed for the next pass: the docs and code comments the changed files invalidate, the CHANGELOG entries whose claims moved, and the diagrams if a module moved. That way the next pass reviews them. After the last pass, where the roadmap files exist, run `roadmap.py check` and confirm that every filing has both its full entry and its ROADMAP pointer row, with ratings that agree; the check also catches an existing entry a document fix re-rated without its row. Anything else this finds needs a narrow pass (`external-review`'s [loop](../external-review/SKILL.md#the-loop)). Report what you found, not only what you fixed.
 7. **Present to the user and stop** — the phase gate.
-   - **Include the review record** from step 5 in the hand-off, and put it in the PR description once the gate's checks below have passed — never in a per-phase review file in the repository. It exists so the user can see every finding and pull any deferred or accepted one back into this phase before signing off.
+   - **Include the review record** from step 5 in the hand-off, and publish it on the PR (its description on GitHub, a closed thread on Azure DevOps) once the gate's checks below have passed — never in a per-phase review file in the repository. It exists so the user can see every finding and pull any deferred or accepted one back into this phase before signing off.
    - **Record the PR number and the release version in `docs/PHASE_RECORD.md` before presenting.**
      §4 loads `MERGE_METHOD` from that file and needs `APPROVED_SHA` too, and a hand-off in chat
      does not survive a session boundary — which is what "preserve that record across sessions" at
@@ -365,25 +363,25 @@ what remains expired.
      ```
 
    - **Do not merge.** The merge is the post-sign-off action; it happens in §4 and nowhere else. Committing and pushing are not — those happened per task, throughout the phase.
-   - **The gate has two checkable states.** First, **the work is committed, pushed, and on a PR marked ready for review** — every one of those is a fact git or `gh` will answer, none is self-attested:
+   - **The gate has two checkable states.** First, **the work is committed, pushed, and on a PR marked ready for review** — every one of those is a fact git or the host will answer, none is self-attested:
 
-     Pass the phase's recorded `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `REPO`, `DEFAULT_BRANCH` and `PHASE_BRANCH`, and as `--inspected` the head the post-review check printed; never re-derive it from `HEAD`, which is what it guards. Preserve the §2 URL values in the hand-off; do not refresh them from the current remote. `--pr` is this phase's PR number. This workflow uses a same-repository PR. Every value goes on the command line: no step reads one an earlier command left in the shell.
+     Pass the phase's recorded `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `HOST`, `REPO`, `REPO_ID`, `DEFAULT_BRANCH` and `PHASE_BRANCH`, and as `--inspected` the head the post-review check printed; never re-derive it from `HEAD`, which is what it guards. Preserve the §2 URL values in the hand-off; do not refresh them from the current remote. `--pr` is this phase's PR number. This workflow uses a same-repository PR. Every value goes on the command line: no step reads one an earlier command left in the shell.
 
      ```bash
      bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/gate.sh" \
        --phase-branch "<PHASE_BRANCH>" --inspected "<the head after-review.sh printed>" \
        --origin-url "<ORIGIN_URL>" --origin-push-url "<ORIGIN_PUSH_URL>" --repo "<REPO>" \
-       --default-branch "<DEFAULT_BRANCH>" --pr "<PR>"
+       --default-branch "<DEFAULT_BRANCH>" --pr "<PR>" --host "<HOST>" --repo-id "<REPO_ID>"
      ```
 
      Record these SHAs, the repository, PR number and link, base branch, phase branch, merge method and release tag in the hand-off. Give the phase diff command: `git diff "origin/<DEFAULT_BRANCH>"..."<GATE_SHA>"`. The user signs off on `GATE_SHA`. Set `APPROVED_SHA` to that recorded value only after approval; never refresh it from a later HEAD.
 
-     Then put the review record in the PR description. The step checks the PR head before and after the edit, so a head that differs from the gate's afterwards is reported, not prevented:
+     Then publish the review record on the PR. The step checks the PR head before and after it publishes, so a head that differs from the gate's afterwards is reported, not prevented:
 
      ```bash
      bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-record.sh" \
        --gate-sha "<the Gate SHA gate.sh printed>" --pr "<PR>" --repo "<REPO>" \
-       --record-file "<review record file>"
+       --record-file "<review record file>" --host "<HOST>" --repo-id "<REPO_ID>"
      ```
 
      Second, **the reviewer artifacts exist on disk**. Apply
@@ -470,7 +468,7 @@ next `run`, or the assertion checks the wrong thing and passes.
 
 Sign-off — as defined at the top of this file — is the only trigger. Once it comes, run the whole cycle without re-asking.
 
-**Resume from recorded state.** Load `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `REPO`, `PR`, `PHASE_BRANCH`, `DEFAULT_BRANCH`, `MERGE_METHOD`, `APPROVED_SHA` and `TAG` from the approved hand-off. The approved head's own record reads `No phase in flight.` (§3 step 7), so a session that resumes without the hand-off reads the values from its parent: `git show "${APPROVED_SHA}^:docs/PHASE_RECORD.md"`. `TAG` includes the `v` prefix. Never derive approval from the current PR head. A later head needs a new gate and sign-off.
+**Resume from recorded state.** Load `ORIGIN_URL`, `ORIGIN_PUSH_URL`, `HOST`, `REPO`, `REPO_ID`, `PR`, `PHASE_BRANCH`, `DEFAULT_BRANCH`, `MERGE_METHOD`, `APPROVED_SHA` and `TAG` from the approved hand-off. A record without `HOST` is a GitHub phase, with an empty `REPO_ID`. The approved head's own record reads `No phase in flight.` (§3 step 7), so a session that resumes without the hand-off reads the values from its parent: `git show "${APPROVED_SHA}^:docs/PHASE_RECORD.md"`. `TAG` includes the `v` prefix. Never derive approval from the current PR head. A later head needs a new gate and sign-off.
 
 Run the remote check before resuming. `publish-release.sh --check-origin` validates the
 recorded fetch and push destinations and accepts only ssh, https, scp-style and local-path remotes without credentials, and
@@ -485,22 +483,29 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
 
 1. **Confirm release preparation.** The approved commit already contains the release heading and compare link from §3 step 4. Do not repeat those edits. If anything is missing, return to §3 and obtain approval for the new SHA.
 2. **Confirm publication.** The gate recorded matching local, origin and PR SHAs. Do not add a release commit after sign-off. On resume, inspect the PR state first: `MERGED` proceeds to step 5, an open PR proceeds to step 3, and a closed unmerged PR stops. Require its `headRefOid` to equal `APPROVED_SHA` in every case.
-3. **Wait for checks** on an open PR: `gh pr checks "<PR>" -R "<REPO>" --watch`. A failing check, an unknown check state or a blocking required review ends this attempt. Report it and stop. If no checks exist, verify that against the repo's requirements before proceeding. Do not bypass branch rules or push fixes through an approved gate.
-4. **Merge the approved head with the method recorded in `docs/PHASE_RECORD.md`** at the approved head's parent. Do not request branch deletion during merge. Queue-based repositories choose their queue's merge strategy. Leave queued work pending until GitHub confirms completion; do not tag an open PR or treat it as merged.
+3. **Wait for checks** on an open PR:
+
+   ```bash
+   python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/repo_manager.py" pr-checks \
+     --host "<HOST>" --repo "<REPO>" --repo-id "<REPO_ID>" --pr "<PR>"
+   ```
+
+   On Azure DevOps it reads the PR's branch policies: only enabled, blocking ones count, and a pending one is waited on for up to 30 minutes. A failing check, an unknown check state or a blocking required review ends this attempt. Report it and stop. If no checks exist, verify that against the repo's requirements before proceeding. Do not bypass branch rules or push fixes through an approved gate.
+4. **Merge the approved head with the method recorded in `docs/PHASE_RECORD.md`** at the approved head's parent. Do not request branch deletion during merge. Queue-based repositories choose their queue's merge strategy. Leave queued work pending until the host confirms completion; do not tag an open PR or treat it as merged. On Azure DevOps a branch policy still pending (a required reviewer, a build) ends the attempt with its name; rerun once it clears.
 
    ```bash
    bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/merge.sh" \
      --merge-method "<MERGE_METHOD>" --approved-sha "<APPROVED_SHA>" --pr "<PR>" --repo "<REPO>" \
-     --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>"
+     --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>" --host "<HOST>" --repo-id "<REPO_ID>"
    ```
 
-   If the queue-status query fails, stop and inspect the PR on GitHub before resuming. If it is removed from the queue or checks fail, report the failure and stop. Resume at step 2; do not submit repeated merge requests while it is pending.
+   If the queue-status query fails, stop and inspect the PR on the host before resuming. If it is removed from the queue or checks fail, report the failure and stop. Resume at step 2; do not submit repeated merge requests while it is pending.
 5. **Confirm the completed merge and publish its tag.** This stage can be retried after a fetch, tag or push failure. An existing local or remote tag is accepted only when it resolves to this PR's merge commit. Never replace a conflicting tag.
 
    ```bash
    bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/release-tag.sh" \
      --approved-sha "<APPROVED_SHA>" --pr "<PR>" --repo "<REPO>" --tag "<TAG>" \
-     --origin-url "<ORIGIN_URL>" --origin-push-url "<ORIGIN_PUSH_URL>"
+     --origin-url "<ORIGIN_URL>" --origin-push-url "<ORIGIN_PUSH_URL>" --host "<HOST>" --repo-id "<REPO_ID>"
    ```
 
 6. **Clean up only after merge and tag confirmation.** Delete the remote phase branch only if it still points to the approved SHA. If auto-deletion already removed it, continue. A changed branch is retained for inspection.
@@ -509,7 +514,7 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/publish-re
    bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/branch-cleanup.sh" \
      --pr "<PR>" --repo "<REPO>" --approved-sha "<APPROVED_SHA>" \
      --phase-branch "<PHASE_BRANCH>" --default-branch "<DEFAULT_BRANCH>" --origin-url "<ORIGIN_URL>" \
-     --origin-push-url "<ORIGIN_PUSH_URL>"
+     --origin-push-url "<ORIGIN_PUSH_URL>" --host "<HOST>" --repo-id "<REPO_ID>"
    ```
 
    Then return to the default branch, fast-forwarded to the merge, so the phase branch is no
