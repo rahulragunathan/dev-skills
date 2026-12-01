@@ -190,7 +190,7 @@ def load_scales(template_dir: pathlib.Path) -> dict[str, dict[str, list[str]]]:
     scales: dict[str, dict[str, list[str]]] = {}
     for prefix, fields in FIELDS.items():
         name = FILES[prefix].replace(".md", "-template.md")
-        lines = (template_dir / name).read_text().splitlines()
+        lines = (template_dir / name).read_text(encoding="utf-8").splitlines()
         scales[prefix] = {}
         for field in fields + OPTIONAL_FIELDS.get(prefix, []):
             try:
@@ -223,7 +223,7 @@ def reconcile(docs: pathlib.Path, proposed: dict[str, str] | None = None):
     text in memory, so a change can be reconciled before anything is written."""
     proposed = proposed or {}
     def text_of(name):
-        return proposed[name] if name in proposed else (docs / name).read_text()
+        return proposed[name] if name in proposed else (docs / name).read_text(encoding="utf-8")
 
     roadmap = text_of("ROADMAP.md")
     scales = load_scales(TEMPLATES)
@@ -445,7 +445,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
     contents: dict[pathlib.Path, str] = {}
     for name in FILES.values():
         findings = []
-        _, entries = split_entries((docs / name).read_text())
+        _, entries = split_entries((docs / name).read_text(encoding="utf-8"))
         for eid, body in entries.items():
             # Keep a boundary where a fence was, rather than joining a field
             # before the example to unrelated text after it.
@@ -514,7 +514,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
                         findings.append(f"  {eid}: fragment too weak to verify: {ref.target}")
                     else:
                         if path not in contents:
-                            contents[path] = path.read_text()
+                            contents[path] = path.read_text(encoding="utf-8")
                         occurrences = contents[path].count(ref.fragment)
                         if occurrences == 0:
                             findings.append(f"  {eid}: fragment absent from {ref.target}: {ref.fragment}")
@@ -547,8 +547,8 @@ def load(docs: pathlib.Path) -> tuple[str, dict[str, tuple[str, dict[str, str]]]
         p = docs / name
         if not p.is_file():
             fail(f"no {name} under {docs}")
-        detail[prefix] = split_entries(p.read_text())
-    return roadmap_p.read_text(), detail
+        detail[prefix] = split_entries(p.read_text(encoding="utf-8"))
+    return roadmap_p.read_text(encoding="utf-8"), detail
 
 
 def cmd_check(docs: pathlib.Path) -> int:
@@ -750,7 +750,7 @@ def cmd_init(docs: pathlib.Path) -> int:
         return 0
     bodies = {}
     for name in missing:
-        text = (TEMPLATES / name.replace(".md", "-template.md")).read_text()
+        text = (TEMPLATES / name.replace(".md", "-template.md")).read_text(encoding="utf-8")
         if name == "ROADMAP.md":
             examples = set()
             for prefix in FILES:
@@ -805,7 +805,7 @@ def cmd_init(docs: pathlib.Path) -> int:
         try:
             st = os.fstat(fd)
             entry[1] = (st.st_dev, st.st_ino)
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 fd = None
                 f.write(text)
         finally:
@@ -859,7 +859,18 @@ def cmd_init(docs: pathlib.Path) -> int:
     return 0
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     # --docs may come before or after the subcommand.
     ap.add_argument("--docs", type=pathlib.Path, default=pathlib.Path("docs"))

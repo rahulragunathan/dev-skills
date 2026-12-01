@@ -1970,3 +1970,20 @@ own_docs() { echo "$(dirname "$RM")/../../docs"; }
   [[ "$(sample ENHANCEMENTS)" == *'**Regression Net:**'* ]] || false
   [[ "$(sample OPEN_QUESTIONS)" == *'**What Settles It:**'* ]]
 }
+
+# --- Windows: UTF-8 whatever the locale says ----------------------------------
+
+@test "init and check read and write UTF-8 under a locale that cannot decode it" {
+  # Fails if roadmap.py leaves the encoding to the locale: on Windows that is cp1252, which
+  # cannot decode the byte 0x9d in a right double quote; here an ASCII locale stands in for it.
+  NEW="$TEST_TMP/utf8/docs"
+  python3 "$RM" init --docs "$NEW" > /dev/null
+  printf '\nA closing quote: \xe2\x80\x9d.\n' >> "$NEW/KNOWN_ISSUES.md"
+  LC_ALL=C grep -q $'\x9d' "$NEW/KNOWN_ISSUES.md" || false   # the fixture carries the byte
+  run env LC_ALL=en_US.US-ASCII python3 -I -X utf8=0 "$RM" check --docs "$NEW"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  rm -rf "$NEW"
+  run env LC_ALL=en_US.US-ASCII python3 -I -X utf8=0 "$RM" init --docs "$NEW"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! LC_ALL=C grep -q $'\r' "$NEW/ROADMAP.md"   # written with LF on every platform
+}

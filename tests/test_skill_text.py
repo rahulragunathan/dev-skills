@@ -17,6 +17,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Found on PATH: on Windows a bare "bash" makes CreateProcess pick System32\bash.exe (WSL)
+# before Git Bash.
+BASH = shutil.which("bash") or "bash"
 sys.path.insert(0, str(ROOT / "tests"))
 from fence import FENCE, fence  # noqa: E402
 sys.path.insert(0, str(ROOT / "skills/project-docs"))
@@ -946,7 +949,7 @@ class SkillDirTest(unittest.TestCase):
             if not usage:
                 continue
             name = f"{script.parent.name}/{script.name}"
-            r = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run([BASH, str(script), "--help"], capture_output=True, text=True, timeout=10)
             if r.returncode != 0 or "Exit" not in r.stdout:
                 problems.append(f"{name} --help: exit {r.returncode}, or it omits its exit meanings")
             header = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)", script.read_text(), re.M)
@@ -957,7 +960,7 @@ class SkillDirTest(unittest.TestCase):
                 for argv in (["--" + flag], ["--" + flag, "--help", "--help"]):
                     try:
                         with tempfile.TemporaryDirectory() as cwd:
-                            r = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                            r = subprocess.run([BASH, str(script), *argv], capture_output=True,
                                                text=True, timeout=5, cwd=cwd)
                         if r.returncode != 64:
                             problems.append(f"{name} {' '.join(argv)}: exit {r.returncode}")
@@ -978,11 +981,11 @@ class SkillDirTest(unittest.TestCase):
             documented = {(skill.parent / m.group(1)).resolve().relative_to(ROOT / "skills")
                           for skill in SKILLS for m in self.INVOCATION.finditer(skill.read_text())}
             for script in sorted(copy / "skills" / rel for rel in documented):
-                r = subprocess.run(["bash", str(script), "--help"], env=env, capture_output=True, text=True)
+                r = subprocess.run([BASH, str(script), "--help"], env=env, capture_output=True, text=True)
                 if r.returncode != 0:
                     failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
             pad = pathlib.Path(tmp) / "review pad"
-            r = subprocess.run(["bash", str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+            r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
                                 "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
                                env=env, capture_output=True, text=True)
             if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():

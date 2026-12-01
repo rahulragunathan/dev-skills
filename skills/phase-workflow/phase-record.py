@@ -75,7 +75,18 @@ def reset(lines: list[str]) -> str:
     return "\n".join(lines[: rule + 1] + ["", "No phase in flight."]) + "\n"
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main(argv: list[str]) -> int:
+    utf8_stdio()
     if len(argv) == 2 and argv[1] == "reset":
         try:
             sys.stdout.write(reset(sys.stdin.read().splitlines()))

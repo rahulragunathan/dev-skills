@@ -92,7 +92,8 @@ class Repo:
         self.root = root.resolve()
         # core.fsmonitor names a program git would run while reading the index.
         out = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(self.root),
-                              "ls-files", "-z"], capture_output=True, text=True)
+                              "ls-files", "-z"], capture_output=True, text=True,
+                              encoding="utf-8")
         if out.returncode != 0:
             raise NotARepo(f"not a git repository: {root}")
         self.tracked = [p for p in out.stdout.split("\0") if p]
@@ -410,7 +411,18 @@ def check_link(repo, target, rel, doc_dir) -> list[tuple]:
     return []
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."))
     ap.add_argument("files", nargs="*", help="docs to check, relative to the root")

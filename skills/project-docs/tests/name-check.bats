@@ -719,3 +719,16 @@ PY
   [[ "$output" == *"missing command skills/gone3.sh"* ]] || false
   [[ "$output" == *"missing command skills/gone4.py"* ]] || false
 }
+
+@test "reads and reports UTF-8 names under a locale that cannot encode them" {
+  # Fails if name_check.py leaves the encoding to the locale (cp1252 on Windows, ASCII here):
+  # it must list a tracked file and report a missing path whose name holds a right double
+  # quote, whose UTF-8 has the byte 0x9d.
+  put skills/real.py 'x = 1'
+  put $'skills/caf\xe2\x80\x9d.py' 'x = 1'
+  put doc.md $'See `skills/caf\xe2\x80\x9d.py` and `skills/gone\xe2\x80\x9d.py`.'
+  run env LC_ALL=en_US.US-ASCII python3 -I -X utf8=0 "$NC" --root "$REPO"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *$'missing path skills/gone\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
+  [[ "$output" != *$'skills/caf\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
+}
