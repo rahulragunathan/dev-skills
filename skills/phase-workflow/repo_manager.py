@@ -5,7 +5,9 @@
 
 Operations and what each prints:
 
-    repo-identity        the repository as owner/name (GitHub) or org/project/repo (Azure DevOps)
+    repo-identity        origin's repository as owner/name (GitHub) or org/project/repo (Azure
+                         DevOps), read from the origin URL
+    repo-id              Azure DevOps only: the repository's GUID, which every later call names
     default-branch       the default branch name
     merge-methods        the allowed methods, space-separated, in the order squash, rebase, merge
     pr-create            --base B --head H --title-file F --body-file F; prints the PR number
@@ -19,6 +21,11 @@ Operations and what each prints:
 pr-view keeps gh's field names and values (state OPEN, MERGED or CLOSED; booleans true and
 false; mergeCommit as a SHA), so a caller compares them the same way on either host.
 
+Azure DevOps calls name the organisation and the repository GUID, never a project or
+repository name: names can hold spaces, and on Windows az is a .cmd that cmd.exe parses. Every
+argument passed to az is checked to be a plain token, and free text goes in a file.
+
+
 Exit 0 on success; 1 when the host refuses or answers something unexpected, with a reason on
 stderr; 64 on usage.
 """
@@ -31,6 +38,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.parse
 
 METHODS = ("squash", "rebase", "merge")
 
@@ -56,12 +65,24 @@ def utf8_stdio() -> None:
             stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
 
 
-def run(argv: list[str], stdin: str | None = None) -> str:
-    """Run a host CLI with an argument list (never a shell) and return its stdout."""
+# What may reach az's command line: no spaces, quotes or cmd.exe metacharacters (& | < > ^ % !).
+AZ_TOKEN = re.compile(r"[A-Za-z0-9._:/=@+~-]+")
+
+
+def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> str:
+    """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd."""
     exe = shutil.which(argv[0])
     if exe is None:
         raise Refused(f"{argv[0]} is not installed or not on PATH")
-    done = subprocess.run([exe, *argv[1:]], input=stdin, capture_output=True, text=True,
+    command: list[str] | str = [exe, *argv[1:]]
+    if exe.lower().endswith((".cmd", ".bat")):
+        # Windows runs a .cmd only through cmd.exe, which re-parses the line; so every
+        # argument must be a plain token, checked here, and the path is quoted for its spaces.
+        bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
+        if bad:
+            raise Refused(f"refusing to pass {bad[0]!r} to {argv[0]} through cmd.exe")
+        command = f'cmd /d /s /c ""{exe}" {" ".join(argv[1:])}"'
+    done = subprocess.run(command, input=stdin, capture_output=True, text=True, cwd=cwd,
                           encoding="utf-8", errors="replace")
     if done.returncode != 0:
         detail = done.stderr.strip() or f"exit {done.returncode}"
@@ -70,8 +91,8 @@ def run(argv: list[str], stdin: str | None = None) -> str:
 
 
 def origin_url() -> str:
-    """The fetch URL of origin in the current repository."""
-    return run(["git", "remote", "get-url", "origin"]).strip()
+    """origin's URL as configured, before any url.<base>.insteadOf rewrite."""
+    return run(["git", "config", "--get", "remote.origin.url"]).strip()
 
 
 def as_gh(value) -> str:
@@ -161,12 +182,155 @@ class GitHub:
             stdin=f"Review record for {gate_sha}.\n\n{record}\n")
 
 
+def azure_identity(url: str) -> str:
+    """org/project/repo from an Azure DevOps clone URL, decoded; Refused for any other host."""
+    url = url.strip()
+    scp = re.fullmatch(r"[^@/]+@ssh\.dev\.azure\.com:v3/([^/]+)/([^/]+)/([^/]+?)/?", url)
+    if scp:
+        parts = list(scp.groups())
+    else:
+        parsed = urllib.parse.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        path = [p for p in parsed.path.split("/") if p]
+        if parsed.scheme == "https" and host == "dev.azure.com" and len(path) == 4 and path[2] == "_git":
+            parts = [path[0], path[1], path[3]]
+        elif parsed.scheme == "https" and host.endswith(".visualstudio.com") and host.count(".") == 2:
+            if path[:1] == ["DefaultCollection"]:
+                path = path[1:]
+            if len(path) != 3 or path[1] != "_git":
+                raise Refused("not an Azure DevOps repository URL")
+            parts = [host.split(".")[0], path[0], path[2]]
+        elif parsed.scheme == "ssh" and host == "ssh.dev.azure.com" and len(path) == 4 and path[0] == "v3":
+            parts = path[1:]
+        else:
+            raise Refused("origin is not an Azure DevOps repository URL")
+    parts = [urllib.parse.unquote(p) for p in parts]
+    if parts[2].endswith(".git"):
+        parts[2] = parts[2][:-4]
+    if not all(parts) or any("/" in p for p in parts):
+        raise Refused("origin is not an Azure DevOps repository URL")
+    return "/".join(parts)
+
+
 class AzureDevOps:
-    def __init__(self, repo: str, repo_id: str | None):
-        self.repo, self.repo_id = repo, repo_id
+    STRATEGY = {"squash": "allowSquash", "merge": "allowNoFastForward"}
+    STATES = {"active": "OPEN", "completed": "MERGED", "abandoned": "CLOSED"}
+
+    def __init__(self, repo: str, repo_id: str | None, settle_seconds: float = 10):
+        parts = repo.split("/")
+        if len(parts) != 3 or not all(parts):
+            raise Refused("an Azure DevOps --repo is org/project/repo")
+        self.org, self.project, self.name = parts
+        self.repo_id, self.settle_seconds = repo_id, settle_seconds
+        if not AZ_TOKEN.fullmatch(self.org):
+            raise Refused(f"not an organisation name: {self.org!r}")
+        self.org_url = f"https://dev.azure.com/{self.org}"
+
+    def az(self, *args: str):
+        """An az call bound to the organisation, with folder detection off, answering JSON."""
+        argv = ["az", *args, "--org", self.org_url, "--detect", "false", "--output", "json"]
+        bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
+        if bad:   # checked on every platform, so a test on macOS catches what Windows would refuse
+            raise Refused(f"refusing to pass {bad[0]!r} to az")
+        try:
+            return json.loads(run(argv))
+        except json.JSONDecodeError as exc:
+            raise Refused(f"az answered something that is not JSON: {exc}") from None
+
+    def project_id(self) -> str:
+        found = [p["id"] for p in self.az("devops", "project", "list", "--top", "1000").get("value", [])
+                 if p.get("name") == self.project]
+        if len(found) != 1:
+            raise Refused(f"project {self.project!r} not found in {self.org}")
+        return found[0]
+
+    def repository(self) -> dict:
+        repos = self.az("repos", "list", "--project", self.project_id())
+        found = [r for r in repos if r.get("name") == self.name
+                 and (self.repo_id is None or r.get("id") == self.repo_id)]
+        if len(found) != 1:
+            raise Refused(f"repository {self.name!r} not found in {self.project}"
+                          + (f" with id {self.repo_id}" if self.repo_id else ""))
+        return found[0]
+
+    def repo_identity(self) -> str:
+        return azure_identity(origin_url())
+
+    def repo_id_of(self) -> str:
+        return self.repository()["id"]
+
+    def default_branch(self) -> str:
+        return strip_heads(self.repository().get("defaultBranch") or "")
+
+    def merge_methods(self) -> list[str]:
+        repo = self.repository()
+        policies = self.az("repos", "policy", "list", "--repository-id", repo["id"],
+                           "--branch", repo["defaultBranch"], "--project", repo["project"]["id"])
+        strategies = [p.get("settings") or {} for p in policies
+                      if p.get("isEnabled") is True and p.get("isBlocking") is True
+                      and (p.get("type") or {}).get("displayName") == "Require a merge strategy"]
+        allowed = [m for m in ("squash", "merge")
+                   if all(s.get(self.STRATEGY[m]) is True for s in strategies)]
+        if not allowed:
+            raise Refused("the default branch allows no squash or merge-commit completion "
+                          "(rebase rewrites the source branch, so it is never chosen)")
+        return allowed
+
+    def pull_request(self, pr: str) -> dict:
+        data = self.az("repos", "pr", "show", "--id", pr)
+        if (data.get("repository") or {}).get("id") != self.repo_id:
+            raise Refused(f"PR {pr} is not in repository {self.repo_id}")
+        return data
+
+    def source_tip(self, ref: str) -> str:
+        if not re.fullmatch(r"refs/heads/[\w./-]+", ref):
+            raise Refused(f"unexpected source ref: {ref!r}")
+        line = run(["git", "ls-remote", "origin", ref]).split("\t", 1)[0].strip()
+        return line
+
+    def pr_view(self, pr: str, fields: list[str]) -> list[str]:
+        data = self.pull_request(pr)
+        if "headRefOid" in fields:
+            # lastMergeSourceCommit can lag a push, so it must agree with the branch tip.
+            deadline = time.monotonic() + self.settle_seconds
+            while True:
+                head = (data.get("lastMergeSourceCommit") or {}).get("commitId") or ""
+                if head and head == self.source_tip(data.get("sourceRefName") or ""):
+                    break
+                if time.monotonic() >= deadline:
+                    raise Refused(f"PR {pr}'s head {head or '(none)'} does not match its branch tip")
+                time.sleep(2)
+                data = self.pull_request(pr)
+        values = []
+        for field in fields:
+            if field == "state":
+                value = self.STATES.get(data.get("status"))
+                if value is None:
+                    raise Refused(f"unknown PR status: {data.get('status')!r}")
+            elif field == "isDraft":
+                value = data.get("isDraft") is True
+            elif field == "headRefName":
+                value = strip_heads(data.get("sourceRefName") or "")
+            elif field == "baseRefName":
+                value = strip_heads(data.get("targetRefName") or "")
+            elif field == "isCrossRepository":
+                value = data.get("forkSource") is not None
+            elif field == "headRefOid":
+                value = data["lastMergeSourceCommit"]["commitId"]
+            elif field == "mergeCommit":
+                value = ((data.get("lastMergeCommit") or {}).get("commitId")
+                         if data.get("status") == "completed" else None)
+            else:
+                raise Refused(f"pr-view has no Azure DevOps mapping for {field}")
+            values.append(as_gh(value))
+        return values
 
     def __getattr__(self, name):
-        raise Refused("Azure DevOps support is not built yet")
+        raise Refused(f"Azure DevOps {name.replace('_', '-')} is not built yet")
+
+
+def strip_heads(ref: str) -> str:
+    return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
 
 
 def read_record(path: str) -> str:
@@ -182,7 +346,7 @@ def read_record(path: str) -> str:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     ap = Parser(prog="repo_manager.py")
-    ap.add_argument("operation", choices=["repo-identity", "default-branch", "merge-methods",
+    ap.add_argument("operation", choices=["repo-identity", "repo-id", "default-branch", "merge-methods",
                                           "pr-create", "pr-view", "pr-ready", "pr-checks",
                                           "pr-merge", "pr-publish-record"])
     ap.add_argument("--host", choices=["github", "azure"], default="github")
@@ -198,6 +362,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--head")
     ap.add_argument("--title-file")
     ap.add_argument("--body-file")
+    ap.add_argument("--settle-seconds", type=float, default=10,
+                    help="Azure DevOps: how long a PR head may lag its branch tip")
     args = ap.parse_args(argv)
     # Values that reach a host CLI as arguments are checked here, so none can pass for a flag.
     if args.pr is not None and not re.fullmatch(r"[1-9][0-9]*", args.pr):
@@ -211,6 +377,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     needs = {"pr-create": ["base", "head", "title_file", "body_file"], "pr-view": ["pr", "fields"],
              "pr-ready": ["pr"], "pr-checks": ["pr"], "pr-merge": ["pr", "method", "approved_sha"],
              "pr-publish-record": ["pr", "gate_sha", "record_file"]}
+    if args.host == "azure" and args.operation not in ("repo-identity", "repo-id"):
+        needs.setdefault(args.operation, []).append("repo_id")
+    if args.repo_id is not None and not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.repo_id):
+        ap.error("--repo-id must be a repository GUID")
+    if args.operation == "repo-id" and args.host != "azure":
+        ap.error("repo-id is for Azure DevOps")
     missing = [n for n in needs.get(args.operation, []) if getattr(args, n) is None]
     if missing:
         ap.error(f"{args.operation} needs --{', --'.join(m.replace('_', '-') for m in missing)}")
@@ -220,11 +392,16 @@ def parse(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     utf8_stdio()
     args = parse(argv)
-    host = GitHub(args.repo) if args.host == "github" else AzureDevOps(args.repo, args.repo_id)
     try:
+        if args.host == "github":
+            host = GitHub(args.repo)
+        else:
+            host = AzureDevOps(args.repo, args.repo_id, args.settle_seconds)
         op = args.operation
         if op == "repo-identity":
             print(host.repo_identity())
+        elif op == "repo-id":
+            print(host.repo_id_of())
         elif op == "default-branch":
             print(host.default_branch())
         elif op == "merge-methods":

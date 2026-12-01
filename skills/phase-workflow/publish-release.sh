@@ -63,7 +63,8 @@ kind() {
 }
 
 # has_credentials <url> <kind>: a password, token or query in an accepted form.
-# A bare user is allowed over ssh (ssh://git@host) and in the scp form.
+# A bare user is allowed over ssh (ssh://git@host), in the scp form, and over https only as
+# Azure DevOps's organisation user.
 has_credentials() {
   case "$2:$1" in url:*'?'*|url:*'#'*|scp:*'?'*|scp:*'#'*) return 0 ;; esac
   case "$2" in
@@ -77,6 +78,9 @@ has_credentials() {
           local user="${authority%@*}"
           # git decodes %-escapes before it splits the user part, so refuse them outright.
           case "$user" in *:*|*%*) return 0 ;; esac
+          # Azure DevOps hands out https://<org>@dev.azure.com/<org>/...: a user equal to
+          # the organisation in the path names no one, so it is not a credential.
+          case "$1" in "https://$user@dev.azure.com/$user/"?*) return 1 ;; esac
           case "$1" in https://*) return 0 ;; esac ;;
       esac ;;
     scp)

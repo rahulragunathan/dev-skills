@@ -335,7 +335,7 @@ EOF
 prepare_documented_release() {
   export PLUGIN_CHECKOUT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   export APPROVED_SHA="$TASK_SHA" ORIGIN_URL="$FETCH_URL" ORIGIN_PUSH_URL="$PUSH_URL"
-  export PR=1 REPO_ID=fixture/repo TAG=v2.0.0
+  export PR=1 TAG=v2.0.0
   git commit -q --allow-empty -m merge
   export MERGE_SHA="$(git rev-parse HEAD)"
   git push -q origin main
@@ -1542,4 +1542,30 @@ SH
     --test x --python /bin/false
   [ "$status" -ne 0 ] || false
   [ "$(cat "$TEST_TMP/elsewhere/test_x.py")" = keep ]
+}
+
+@test "origin check: accepts Azure DevOps clone URLs, including the organisation as the user" {
+  # Fails if the HTTPS form Azure DevOps hands out (https://<org>@dev.azure.com/<org>/...) or
+  # its SSH form is refused, which stops every Azure DevOps phase at its preflight.
+  for url in 'https://contoso@dev.azure.com/contoso/Example%20Project/_git/web%20app' \
+             'https://dev.azure.com/contoso/Example%20Project/_git/web%20app' \
+             'git@ssh.dev.azure.com:v3/contoso/Example%20Project/web%20app'; do
+    git remote set-url origin "$url"; git remote set-url --push origin "$url"
+    run bash "$PUBLISH" --check-origin "$url" "$url"
+    [ "$status" -eq 0 ] || { echo "$url: $output"; false; }
+  done
+}
+
+@test "origin check: an Azure DevOps user that is not the organisation is still refused" {
+  # Fails if the organisation exception lets any HTTPS user through: a user other than the
+  # organisation, a password, or the exception on another host.
+  for url in 'https://someone@dev.azure.com/contoso/p/_git/r' \
+             'https://contoso:token@dev.azure.com/contoso/p/_git/r' \
+             'https://contoso@dev.azure.com.evil.example/contoso/p/_git/r' \
+             'https://contoso@example.invalid/contoso/p/_git/r'; do
+    git remote set-url origin "$url"; git remote set-url --push origin "$url"
+    run bash "$PUBLISH" --check-origin "$url" "$url"
+    [ "$status" -eq 1 ] || { echo "$url: $output"; false; }
+    [[ "$output" != *token* ]] || false
+  done
 }
