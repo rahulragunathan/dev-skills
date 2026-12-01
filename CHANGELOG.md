@@ -10,6 +10,44 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-01 — Azure DevOps support
+
+### Added
+
+- **phase-workflow runs on Azure DevOps.** A new `repo_manager.py` makes every host call for the
+  step scripts, through `gh` on GitHub and `az` (with its `azure-devops` extension) on Azure
+  DevOps, and prints GitHub's field names and values for both. The phase record gains `HOST`
+  and `REPO_ID` (the repository's GUID); a record without `HOST` is a GitHub phase. On Azure
+  DevOps: only squash or a merge commit is chosen, never rebase, which rewrites the source
+  branch; only enabled, blocking branch policies count; completion is pinned to the approved
+  head, without policy bypass, and read back; a pending policy ends the merge attempt with its
+  name; the review record goes in a PR thread created closed, since descriptions hold 4,000
+  characters. Every `az` argument is a plain token: no project or repository name, title or
+  body is ever on its command line. Creating, readying, merging and the record thread are
+  provisional until a real phase confirms each one.
+- **`discover-repo.sh`**: phase start's discovery, on either host, as one script.
+- **CI**: a GitHub Actions workflow runs the suites on macOS, Linux and Windows (Git Bash) for
+  every pull request, with a read-only token, no secrets and pinned actions, plus a job on
+  macOS's own Python 3.9, the oldest the helpers support. external-review's suites report
+  without failing the job on every runner (GNU `stat` on Linux, the sandbox test on hosted
+  macOS, everything on Windows: ENH-49), and design-review's on Windows (KI-169).
+- **Filed**: `ENH-49` (external-review on Windows, the plan's second phase), `KI-169`
+  (the design-review tests fail on Windows), `UNK-06` (the Azure DevOps writes against the live
+  service), `UNK-07` (the dependency scan on Windows), and from the phase review `KI-170`,
+  `KI-171`, `KI-172`, `KI-173` and `UNK-08`, and from the smoke matrix `KI-174`.
+
+### Fixed
+
+- **The phase-workflow and project-docs helpers run on Windows.** They read and write UTF-8
+  whatever the locale (Windows uses cp1252), print with LF line endings, and write new files
+  with LF; `roadmap.py close` still keeps an existing file's CRLF.
+  `roadmap.py init` and `close` no longer call `signal.pthread_sigmask`, which Windows lacks.
+  `name_check.py` keeps repository paths in POSIX form, so on Windows it reports missing
+  scripts again, and no longer takes every file for a symlink when Windows expands short
+  folder names. `.gitattributes` keeps LF line endings in a Windows checkout.
+- **`publish-release.sh --check-origin` accepts Azure DevOps's own HTTPS form**,
+  `https://<org>@dev.azure.com/<org>/...`. Any other HTTPS user is still a credential.
+
 ## [2.6.0] - 2026-11-30 — pre-setup
 
 ### Added
@@ -1432,7 +1470,8 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.6...v2.6.0
 [2.5.6]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.5...v2.5.6
 [2.5.5]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.4...v2.5.5

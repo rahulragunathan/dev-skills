@@ -19,6 +19,11 @@ setup() {
 
 teardown() { rm -rf "$TEST_TMP"; }
 
+# On Windows (Git Bash) some fixtures cannot be built: ln -s copies, chmod and POSIX signals
+# do nothing, and a PATH of /tmp folders or symlinked tools does not reach native programs.
+skip_on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows: $1" ;; esac; }
+
+
 # put <path> <content>: write a file into the fixture repository and track it.
 put() {
   mkdir -p "$(dirname "$REPO/$1")"
@@ -156,6 +161,7 @@ check() { run python3 "$NC" --root "$REPO" "$@"; }
 }
 
 @test "skips binary, symlinked and credential-shaped files" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if the check opens a binary, a symlink or a credential-shaped file to look for a flag.
   mkdir -p "$REPO/tools"
   printf 'x\0--hidden\n' > "$REPO/tools/blob.bin"
@@ -285,6 +291,7 @@ PY
 }
 
 @test "never reads through a tracked symlink to a folder outside the root" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if a file under a symlinked folder is opened, leaking whether a string occurs outside.
   mkdir -p "$TEST_TMP/outside"
   printf -- '--secretflag\n' > "$TEST_TMP/outside/tool.sh"
@@ -329,6 +336,7 @@ PY
 }
 
 @test "never reads through a symlinked folder to a credential-shaped one" {
+  skip_on_windows "ln -s makes a copy without Developer Mode"
   # Fails if only the spelled path is tested: lib looks harmless, but it is
   # tools/keys.env inside the repository.
   put tools/keys.env/s.sh 'echo --hidden'
@@ -484,6 +492,7 @@ print([n for n in ("home/id_ecdsa", "home/id_ecdsa.pub", ".pypirc") if not m.cre
 }
 
 @test "an interpreter followed by a flag keeps the bare-program check" {
+  skip_on_windows "a /usr/bin:/bin PATH does not reach native Python"
   # Fails if `node --version` loses its program check because node is an interpreter name.
   mkdir -p "$TEST_TMP/emptybin"
   put doc.md 'Run `node --version`.'
@@ -516,6 +525,7 @@ print([n for n in ("home/id_ecdsa", "home/id_ecdsa.pub", ".pypirc") if not m.cre
 # --- KI-68: an unreadable folder -----------------------------------------------
 
 @test "a doc under a folder without search permission is reported, and the rest still checked" {
+  skip_on_windows "chmod cannot remove search permission"
   # Fails if a denied folder stops the run before the other docs are checked (KI-68).
   [ "$(id -u)" -ne 0 ] || skip "root reads every folder"
   put locked/doc.md 'fine'
@@ -718,4 +728,24 @@ PY
   check
   [[ "$output" == *"missing command skills/gone3.sh"* ]] || false
   [[ "$output" == *"missing command skills/gone4.py"* ]] || false
+}
+
+@test "reads and reports UTF-8 names under a locale that cannot encode them" {
+  # Fails if name_check.py leaves the encoding to the locale (cp1252 on Windows, ASCII here):
+  # it must list a tracked file and report a missing path whose name holds a right double
+  # quote, whose UTF-8 has the byte 0x9d.
+  # Native Windows Python ignores LC_ALL and decodes with cp1252 itself. Elsewhere the ASCII
+  # locale stands in for it; Linux runners lack that locale, and their C locale also narrows
+  # file names, which Windows never does.
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) locale -a 2>/dev/null | grep -qx 'en_US.US-ASCII' || skip "no ASCII locale to stand in for cp1252" ;;
+  esac
+  put skills/real.py 'x = 1'
+  put $'skills/caf\xe2\x80\x9d.py' 'x = 1'
+  put doc.md $'See `skills/caf\xe2\x80\x9d.py` and `skills/gone\xe2\x80\x9d.py`.'
+  run env LC_ALL=en_US.US-ASCII python3 -I -X utf8=0 "$NC" --root "$REPO"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *$'missing path skills/gone\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
+  [[ "$output" != *$'skills/caf\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
 }

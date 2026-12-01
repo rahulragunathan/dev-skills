@@ -34,7 +34,7 @@ what sits at the bottom changes when someone else ships a new CLI.
 
 | Unit | Responsibility | Interface | Depends on |
 | --- | --- | --- | --- |
-| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py`, and one script per step from the first push to the merge cycle, `codex-review.sh` among them | `design-review`, `project-docs`, `external-review`, `gh`, `osv-scanner`, `codex` |
+| `phase-workflow` | Run a phase from plan review to merge | the `phase-workflow` skill; `phase-record.py`, `dependency-scan.py`, `publish-release.sh`, `mutation-restore.sh`, `bats_assertions.py`, and one script per step from phase start's discovery (`discover-repo.sh`) to the merge cycle, `codex-review.sh` among them, and `repo_manager.py`, which makes every GitHub or Azure DevOps call for them | `design-review`, `project-docs`, `external-review`, `gh` or `az`, `osv-scanner`, `codex` |
 | `project-docs` | Keep a project's docs by tense, its roadmap files on request, and the name check | the `project-docs` skill; `roadmap.py`, `name_check.py` | `git` |
 | `design-review` | Decide structure at plan time and re-check it at phase end | the `design-review` skill, `plan` or `phase` mode | `drawio:create-diagram` |
 | `external-review` | Get a review from other models of a plan, a phase diff or the repo | the `external-review` skill, `plan`, `phase` or `repo` mode | `project-docs`, `codex`, `agy` |
@@ -66,9 +66,11 @@ environments — lives outside this plugin, so these skills assume nothing it in
 `codex`, `agy` and `drawio:create-diagram` are each invoked by exactly one skill, and a missing one
 degrades that step rather than blocking the workflow. `external-review` reports its
 [coverage classification](../skills/external-review/SKILL.md#coverage-classification);
-`design-review` records "no diagram" and carries on. **`gh` is the exception and is required:**
-`phase-workflow` cannot open or merge a PR without it, so it is preflighted before the first
-phase-start mutation rather than discovered at merge time.
+`design-review` records "no diagram" and carries on. **The host's CLI is the exception and is
+required:** `phase-workflow` cannot open or merge a PR without `gh` (GitHub) or `az` (Azure
+DevOps), so it is preflighted before the first phase-start mutation rather than discovered at
+merge time. `repo_manager.py` is the only file that calls either, and it prints GitHub's field
+names and values for both, so the step scripts compare them the same way on either host.
 
 The reviewers are also the one place this repository sends its own source to a third party.
 The bundle procedure in `external-review` excludes credential-shaped files, skips symlinks

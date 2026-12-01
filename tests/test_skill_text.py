@@ -17,6 +17,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Found on PATH: on Windows a bare "bash" makes CreateProcess pick System32\bash.exe (WSL)
+# before Git Bash.
+BASH = shutil.which("bash") or "bash"
 sys.path.insert(0, str(ROOT / "tests"))
 from fence import FENCE, fence  # noqa: E402
 sys.path.insert(0, str(ROOT / "skills/project-docs"))
@@ -946,7 +949,7 @@ class SkillDirTest(unittest.TestCase):
             if not usage:
                 continue
             name = f"{script.parent.name}/{script.name}"
-            r = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run([BASH, str(script), "--help"], capture_output=True, text=True, timeout=10)
             if r.returncode != 0 or "Exit" not in r.stdout:
                 problems.append(f"{name} --help: exit {r.returncode}, or it omits its exit meanings")
             header = re.search(rf"^#   bash {re.escape(script.name)} (.*(?:\n#\s{{5,}}.*)*)", script.read_text(), re.M)
@@ -957,7 +960,7 @@ class SkillDirTest(unittest.TestCase):
                 for argv in (["--" + flag], ["--" + flag, "--help", "--help"]):
                     try:
                         with tempfile.TemporaryDirectory() as cwd:
-                            r = subprocess.run(["bash", str(script), *argv], capture_output=True,
+                            r = subprocess.run([BASH, str(script), *argv], capture_output=True,
                                                text=True, timeout=5, cwd=cwd)
                         if r.returncode != 64:
                             problems.append(f"{name} {' '.join(argv)}: exit {r.returncode}")
@@ -978,16 +981,38 @@ class SkillDirTest(unittest.TestCase):
             documented = {(skill.parent / m.group(1)).resolve().relative_to(ROOT / "skills")
                           for skill in SKILLS for m in self.INVOCATION.finditer(skill.read_text())}
             for script in sorted(copy / "skills" / rel for rel in documented):
-                r = subprocess.run(["bash", str(script), "--help"], env=env, capture_output=True, text=True)
+                r = subprocess.run([BASH, str(script), "--help"], env=env, capture_output=True, text=True)
                 if r.returncode != 0:
                     failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
-            pad = pathlib.Path(tmp) / "review pad"
-            r = subprocess.run(["bash", str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
-                                "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
-                               env=env, capture_output=True, text=True)
-            if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
-                failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
+            # external-review does not run on Windows yet: discovery.sh cannot create a private
+            # scratchpad there (mkdir -m 700 on NTFS). Its Windows work (ENH-49) removes this.
+            if os.name != "nt":
+                pad = pathlib.Path(tmp) / "review pad"
+                r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+                                    "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
+                                   env=env, capture_output=True, text=True, encoding="utf-8")
+                if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+                    failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
             self.assertEqual(failures, [])
+
+
+class Utf8StdioTest(unittest.TestCase):
+    def test_every_copy_of_utf8_stdio_is_the_same(self):
+        # Fails if one module's copy of utf8_stdio drifts from the others, or a module that sets
+        # its streams up loses the helper: each keeps its own copy, so a fix must reach all.
+        import ast
+        bodies = {}
+        for module in sorted(ROOT.glob("skills/*/*.py")):
+            source = module.read_text(encoding="utf-8")
+            for node in ast.parse(source).body:
+                if isinstance(node, ast.FunctionDef) and node.name == "utf8_stdio":
+                    bodies[module.relative_to(ROOT).as_posix()] = ast.get_source_segment(source, node)
+        expected = {"skills/phase-workflow/bats_assertions.py", "skills/phase-workflow/dependency-scan.py",
+                    "skills/phase-workflow/phase-record.py", "skills/phase-workflow/repo_manager.py",
+                    "skills/project-docs/name_check.py", "skills/project-docs/roadmap.py"}
+        self.assertTrue(expected <= set(bodies), sorted(expected - set(bodies)))
+        self.assertEqual(len(set(bodies.values())), 1, sorted(bodies))
+
 
 if __name__ == "__main__":
     unittest.main()

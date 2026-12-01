@@ -41,6 +41,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 
 # The lockfiles osv-scanner reads exactly, by ecosystem. requirements*.txt is
@@ -349,7 +350,8 @@ def scan(root: pathlib.Path, offline: bool) -> int:
         tree = pathlib.Path(tmp) / "head"
         tree.mkdir()
         head = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "HEAD^{commit}"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True,
+                              encoding="utf-8")
         if head.returncode != 0:
             say(f"cannot read HEAD of {root}")
             return 2
@@ -371,13 +373,13 @@ def scan(root: pathlib.Path, offline: bool) -> int:
             gaps.append(f"NOT SCANNED {rel}: a symlink, not read")
         for rel in files:
             eco = MANIFESTS.get(names[rel])
-            if not eco or not declares_dependencies(names[rel], (tree / rel).read_text(errors="replace")):
+            if not eco or not declares_dependencies(names[rel], (tree / rel).read_text(encoding="utf-8", errors="replace")):
                 continue
             if not any(e == eco and folder_of(rel).startswith(folder_of(f)) for f, e in lockfiles.items()):
                 gaps.append(f"NOT SCANNED {rel}: declares dependencies and has no lockfile")
         for rel in files:
             if names[rel] == "osv-scanner.toml":
-                text = (tree / rel).read_text(errors="replace")
+                text = (tree / rel).read_text(encoding="utf-8", errors="replace")
                 what = [a or b for a, b in IGNORED_ID.findall(text)]
                 what += ["a package override"] * len(OVERRIDE.findall(text))
                 say(f"{rel} can suppress findings: {', '.join(what) if what else 'nothing recognised'}")
@@ -408,7 +410,10 @@ def scan(root: pathlib.Path, offline: bool) -> int:
                 if not pins:
                     gaps.append(f"NOT SCANNED {rel}: no pinned requirement")
                     continue
-                source.write_text("\n".join(pins) + "\n")
+                # open(), not write_text(): its newline argument needs Python 3.10, and macOS
+                # ships 3.9 as /usr/bin/python3.
+                with open(source, "w", encoding="utf-8", newline="\n") as f:
+                    f.write("\n".join(pins) + "\n")
             # The parser prefix keeps a colon in the path from being read as one.
             parser = "requirements.txt" if rel in requirements else names[rel]
             # The scanner reads only the config in the file's own folder, and drops one it
@@ -448,7 +453,18 @@ def scan(root: pathlib.Path, offline: bool) -> int:
         return 2 if failed else 1 if findings else 3 if gaps else 0
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."))
     ap.add_argument("--offline", action="store_true", help="use a local database; never the network")

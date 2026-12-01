@@ -137,6 +137,45 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
+<a id="ki-174"></a>
+
+## KI-174 — The Antigravity smoke run cannot write its results
+
+**Severity:** High
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [smoke-matrix.sh](../tests/smoke-matrix.sh) — `agy) agy -p "$PROMPT"`
+
+### What Happens
+
+Since agy 1.5.20, headless mode auto-denies `write_file` unless `permissions.allow` in agy's
+`settings.json` holds a rule for it. `smoke-matrix.sh agy` passes no permission, so the
+session writes none of its `smoke/*.rc` files and every check after the session's exit fails.
+The plugin's steps are never reached, so the run says nothing about the branch.
+
+### Steps To Reproduce
+
+1. With agy 1.5.20 and no `permissions` in its `settings.json`, run
+   `bash tests/smoke-matrix.sh agy --with-review`.
+2. `session.log` reads "a tool required the "write_file" permission that headless mode cannot
+   prompt for, so it was auto-denied".
+3. Every check but the session's exit fails with "none written"; it should run the steps.
+
+### Example Scenario
+
+The 2.7.0 phase could not run its Antigravity smoke and landed with it recorded as a gap.
+
+### Notes For A Fix
+
+Grant the session write access to the fixture only, through an allow-rule scoped to the
+fixture folder if agy accepts one per run, rather than `--dangerously-skip-permissions`, which
+approves every tool; say in AGENTS.md what agy needs.
+
+**Source:** smoke matrix — Azure DevOps support 2026-12-01.
+
+---
+
 <a id="ki-151"></a>
 
 ## KI-151 — The design-review evidence and grading harness
@@ -367,7 +406,7 @@ helpers (KI-160).
 **Likelihood:** Rare
 **Path:** External Interference
 **Area:** Code
-**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `gh pr ready`
+**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `rmgr pr-ready`
 
 ### What Happens
 
@@ -444,6 +483,161 @@ named commands itself where it can, as drawio's matrix now validates the `.drawi
 
 ---
 
+<a id="ki-170"></a>
+
+## KI-170 — The origin URL repo_manager.py reads can differ from the one git uses
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `def origin_url(`
+
+### What Happens
+
+`origin_url()` reads `remote.origin.url` as configured: before any `url.<base>.insteadOf`
+rewrite, and the last value when there are several. git, `discover-repo.sh` and
+`publish-release.sh --check-origin` use `git remote get-url origin`: after the rewrite, and the
+first value. A repository that uses an `insteadOf` alias fails `host`, and one with two fetch
+URLs can have its identity read from a repository other than the one git contacts.
+
+### Steps To Reproduce
+
+1. In a fixture, set `origin` to `gh:owner/name` and `url.https://github.com/.insteadOf` to `gh:`.
+2. Run `discover-repo.sh`.
+3. The origin check passes and `host` refuses the URL; both should read the same URL.
+
+### Example Scenario
+
+A user with an `insteadOf` alias cannot start a phase, or, with two fetch URLs, the gate
+confirms a repository identity git never fetched from.
+
+### Notes For A Fix
+
+Read the effective URL (`git remote get-url origin`) and refuse when the raw and effective forms
+name different repositories, or more than one fetch URL. The tests resolve the Azure DevOps
+fixture through `insteadOf`, so they need another way to reach the bare repository offline.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-171"></a>
+
+## KI-171 — Windows edge cases in the phase-workflow and project-docs helpers
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `def signals_held(`
+
+### What Happens
+
+Windows cases the 2.7.0 work left open:
+
+- A Ctrl+C between a file change and its recording leaves `roadmap.py` unable to roll it back,
+  since Windows has no signal mask (`signals_held`).
+- An NTFS junction is not a symlink to `Path.is_symlink()`, so `name_check.py` and
+  `roadmap.py` can read or write through one.
+- `roadmap.py` checks a resolved citation path written with backslashes against a credential
+  pattern that splits on `/`.
+- `name_check.py`'s `through_symlink` splits a path on `/` only.
+- On Windows, `TemporaryDirectory()` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
+  ignores its 0700 mode, so `repo_manager.py`'s request file inherits the temporary folder's
+  ACL; later versions restrict it.
+- `find_program()` accepts a PATH entry rooted on the current drive (`\tools`) as absolute
+  on Python 3.9 to 3.12, skips a quoted entry (`"C:\Program Files\GitHub CLI"`, which
+  `shutil.which()` does not read either), and refuses a `.cmd` under a folder holding `&` or
+  `^`, which cmd.exe reads correctly inside quotes. No test makes a planted program compete
+  with the configured one.
+- `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
+  page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
+  whose name holds a backslash or drive letter.
+
+### Steps To Reproduce
+
+1. On Windows, make `docs` an NTFS junction to a sibling folder.
+2. Run `roadmap.py init`.
+3. It writes through the junction; it should refuse it.
+
+### Example Scenario
+
+A repository with a junction under `docs`, or a shared temporary folder on a multi-user
+Windows server, gets less protection there than on macOS or Linux.
+
+### Notes For A Fix
+
+Treat name-surrogate reparse points as links, defer a Windows interrupt until the change is
+recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 adds that for
+the review scratchpad), and refuse undecodable `az` output instead of replacing it. In
+`find_program()`, require a drive or UNC root, strip quotes from PATH entries, narrow the
+`.cmd` refusal to `%` and `!`, and test with competing programs that print different output.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-173"></a>
+
+## KI-173 — Edge cases in repo_manager.py's merge loop, checks and diagnostics
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `def outcome(`
+
+### What Happens
+
+Found by the third review pass, after the loop's stop rule:
+
+- The diagnostic redactor strips URL queries only for a lower-case `http` or `https` scheme,
+  and keeps any user and password in a URL it shortens.
+- A merge whose reads stay stale past the settle time ends `OPEN none 0`: an exit field of 0
+  for a PR that is neither merged nor completing.
+- `--poll-seconds` accepts negative and non-finite values (a traceback), treats `0` as the
+  default, and the merge loop sleeps the full interval past its deadline.
+- During phase-start discovery, `merge_methods()` reads an effective-policy reply with no
+  `value` as no policies. During checks, `policy_state()` refuses a reply that is not a list,
+  but a list holding `null` raises and a row without a configuration is skipped.
+- A queued build whose policy sets `manualQueueOnly` is waited on, though it needs a person.
+- A record thread reopened between the thread list and the comment update has its first
+  comment overwritten (Path: External Interference).
+- An Azure DevOps organisation segment is checked only as a command token, so `..` reaches the
+  `--org` URL's path.
+- Tests: no case for a Build or Status known only by type id, a running policy of another
+  type, or an unknown PR status in `pr-merge`; and none runs the step scripts under bash 3.2
+  or covers a successful Azure DevOps gate and cleanup, so a step script that went back to
+  `${REPO_ID:+--repo-id "$REPO_ID"}` could pass CI.
+- Every step script passes `--repo-id`, empty on GitHub, so `repo_manager.py` reads an empty
+  value as none and cannot tell a GitHub call from an Azure DevOps call that lost its GUID
+  until the Azure DevOps check refuses it. The six `rmgr()` wrappers are copies of one line,
+  and the comment above five of them blames bash 3.2 alone: the one-word result comes from
+  expanding the old form inside the `IFS=$'\t' read` that some of them feed.
+
+### Steps To Reproduce
+
+1. Make a fake `gh pr checks` fail and print `HTTPS://ci.example.invalid/run?token=x`.
+2. Run `repo_manager.py pr-checks --host github --repo owner/name --pr 7`.
+3. The output holds `token=x`; it should not.
+
+### Example Scenario
+
+A CI link carrying a short-lived token reaches a phase transcript, or a merge that never
+confirmed reads as a clean exit.
+
+### Notes For A Fix
+
+Parse URLs case-insensitively and drop user info, queries and fragments; return exit field 1
+for any outcome other than MERGED or completing; validate `--poll-seconds` and clamp sleeps;
+validate every policy row and the reply envelope; read `manualQueueOnly`; publish a changed
+record in a new closed thread; check the organisation name against Azure's rules.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review pass 3, Azure DevOps support 2026-12-01.
+
+---
+
 <a id="ki-166"></a>
 
 ## KI-166 — A review with one eligible reviewer still probes the other
@@ -517,6 +711,51 @@ real step, not only `--help`, of each sibling-calling helper from the relocated 
 Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review, pre-setup 2026-11-30.
+
+---
+
+<a id="ki-172"></a>
+
+## KI-172 — Edge cases in repo_manager.py's Azure DevOps side
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [repo_manager.py](../skills/phase-workflow/repo_manager.py) — `MARKER = "<!-- phase-workflow review record -->"`
+
+### What Happens
+
+- The record thread is found by its marker, whoever wrote the comment.
+- Some valid forms are refused or changed: `git+ssh` GitHub URLs, the short
+  `_git/<project>` Azure DevOps form, `ssh://...@vs-ssh.visualstudio.com/v3/...`, upper-case
+  hosts in the scp form, a repository whose name ends in `.git`, and a branch name with `+`.
+- The step scripts split tab-separated fields with `IFS=$'\t' read`, which merges two tabs, so
+  an empty field in the middle shifts the rest.
+- The project list stops at a page shorter than the page size and follows no continuation
+  token. The effective merge-policy list is read in one request and ignores the
+  `continuation_token` `az devops invoke` returns, so even a short or empty first page can hide
+  the rest. The PR policy evaluations are read in one request too; whether the service
+  truncates that list is unverified.
+- `pr-view` maps a completed PR with no merge commit yet to `MERGED`; `release-tag.sh` then
+  stops without tagging, and resuming at §4 step 5 repeats until the commit appears.
+
+### Steps To Reproduce
+
+1. Run `IFS=$'\t' read -r a b c <<< $'OPEN\t\tnone'`.
+2. `b` holds `none`; it should be empty.
+
+### Example Scenario
+
+A PR whose head comes back empty is read by `merge.sh` with its fields shifted, or a phase on
+a repository with an unusual name stops at discovery.
+
+### Notes For A Fix
+
+Print one field per line or use a non-whitespace separator; check the record comment's
+author; widen the URL forms with tests for each.
+
+**Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
 
 ---
 
@@ -600,6 +839,41 @@ A new skill example breaks a text test for a reason unrelated to its content.
 One small parser, imported by the rest; this repository already has three callers.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-169"></a>
+
+## KI-169 — The design-review tests fail on Windows
+
+**Severity:** Low
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
+
+### What Happens
+
+On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
+failing the job there. The failures were not triaged: they may be test fixtures that assume
+POSIX, or real Windows bugs in its Python helpers.
+
+### Steps To Reproduce
+
+1. Open the CI run of any pull request.
+2. Read the windows-latest job's "design-review suites" step.
+3. It reports failures and passes; it should pass, or skip with reasons.
+
+### Example Scenario
+
+A change breaks design-review's grading on Windows and CI stays green.
+
+### Notes For A Fix
+
+Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
+step required on Windows. KI-151 owns this harness; fix it there.
+
+**Source:** this phase's CI runs, 2026-12-01.
 
 ---
 

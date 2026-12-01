@@ -132,3 +132,12 @@ TABLE='| Key | Value |\n| --- | --- |\n| `REPO` | `owner/name` |\n| `PR` | 9 |\n
   run python3 -I "$PHASE_RECORD" reset <<< "no rule here"
   [ "$status" -eq 1 ] || false
 }
+
+@test "reads a UTF-8 record on stdin under a locale that cannot decode it" {
+  # Fails if phase-record.py reads stdin in the locale's encoding (cp1252 on Windows, ASCII
+  # here) and stops on a right double quote, whose UTF-8 holds the byte 0x9d.
+  run bash -c 'printf "%b" "$1" | LC_ALL=en_US.US-ASCII python3 -I -X utf8=0 "$2" get Note' _ \
+    '| Key | Value |\n| --- | --- |\n| Note | a \xe2\x80\x9dquote\xe2\x80\x9d |\n' "$PHASE_RECORD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = $'a \xe2\x80\x9dquote\xe2\x80\x9d' ]
+}

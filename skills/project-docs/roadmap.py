@@ -29,11 +29,13 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import fnmatch
 import os
 import tempfile
 import shutil
 import pathlib
+import posixpath
 import re
 import sys
 import signal
@@ -75,6 +77,22 @@ SECRET_NAMES = ("*.env", "*.env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.crt",
 # Each index section and the table header it must hold, so blank files never pass.
 SECTIONS = {"KI": "## Known Issues", "ENH": "## Enhancements", "UNK": "## Open Questions"}
 
+
+@contextlib.contextmanager
+def signals_held(signals):
+    """Hold the given signals until the block ends, then restore the caller's own mask.
+
+    Windows has no signal mask, so there the block runs unguarded: a Ctrl+C can land mid-step,
+    as it can in any Windows program, and the rollback still runs.
+    """
+    if not hasattr(signal, "pthread_sigmask"):
+        yield
+        return
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 def spelled(value: str | None) -> str | None:
     """The current spelling of a rating, so the old one compares and sorts as the new."""
@@ -190,7 +208,7 @@ def load_scales(template_dir: pathlib.Path) -> dict[str, dict[str, list[str]]]:
     scales: dict[str, dict[str, list[str]]] = {}
     for prefix, fields in FIELDS.items():
         name = FILES[prefix].replace(".md", "-template.md")
-        lines = (template_dir / name).read_text().splitlines()
+        lines = (template_dir / name).read_text(encoding="utf-8").splitlines()
         scales[prefix] = {}
         for field in fields + OPTIONAL_FIELDS.get(prefix, []):
             try:
@@ -223,7 +241,7 @@ def reconcile(docs: pathlib.Path, proposed: dict[str, str] | None = None):
     text in memory, so a change can be reconciled before anything is written."""
     proposed = proposed or {}
     def text_of(name):
-        return proposed[name] if name in proposed else (docs / name).read_text()
+        return proposed[name] if name in proposed else (docs / name).read_text(encoding="utf-8")
 
     roadmap = text_of("ROADMAP.md")
     scales = load_scales(TEMPLATES)
@@ -445,7 +463,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
     contents: dict[pathlib.Path, str] = {}
     for name in FILES.values():
         findings = []
-        _, entries = split_entries((docs / name).read_text())
+        _, entries = split_entries((docs / name).read_text(encoding="utf-8"))
         for eid, body in entries.items():
             # Keep a boundary where a fence was, rather than joining a field
             # before the example to unrelated text after it.
@@ -488,7 +506,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
                     continue
                 try:
                     path = (docs / ref.target).resolve()
-                    named = os.path.normpath(os.path.join(docs.name, ref.target))
+                    named = posixpath.normpath(posixpath.join(docs.name, ref.target))
                     if not path.is_relative_to(docs.parent):
                         findings.append(f"  {eid}: cited path outside repository: {ref.target}")
                     elif not path.exists():
@@ -514,7 +532,7 @@ def verify_references(docs: pathlib.Path) -> tuple[bool, list[str]]:
                         findings.append(f"  {eid}: fragment too weak to verify: {ref.target}")
                     else:
                         if path not in contents:
-                            contents[path] = path.read_text()
+                            contents[path] = path.read_text(encoding="utf-8")
                         occurrences = contents[path].count(ref.fragment)
                         if occurrences == 0:
                             findings.append(f"  {eid}: fragment absent from {ref.target}: {ref.fragment}")
@@ -547,8 +565,8 @@ def load(docs: pathlib.Path) -> tuple[str, dict[str, tuple[str, dict[str, str]]]
         p = docs / name
         if not p.is_file():
             fail(f"no {name} under {docs}")
-        detail[prefix] = split_entries(p.read_text())
-    return roadmap_p.read_text(), detail
+        detail[prefix] = split_entries(p.read_text(encoding="utf-8"))
+    return roadmap_p.read_text(encoding="utf-8"), detail
 
 
 def cmd_check(docs: pathlib.Path) -> int:
@@ -695,12 +713,9 @@ def install_documents(docs: pathlib.Path, proposed: dict[str, bytes],
             (recovery / name).write_bytes(body)
             shutil.copymode(docs / name, recovery / name)
         for name in proposed:
-            mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-            try:
+            with signals_held(signals):
                 replace_from(recovery / name, docs / name, must_hold=expected[name])
                 landed[name] = proposed[name]
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     except BaseException as exc:
         rolling_back = True
         if isinstance(exc, Changed) and not landed:
@@ -750,7 +765,7 @@ def cmd_init(docs: pathlib.Path) -> int:
         return 0
     bodies = {}
     for name in missing:
-        text = (TEMPLATES / name.replace(".md", "-template.md")).read_text()
+        text = (TEMPLATES / name.replace(".md", "-template.md")).read_text(encoding="utf-8")
         if name == "ROADMAP.md":
             examples = set()
             for prefix in FILES:
@@ -778,11 +793,8 @@ def cmd_init(docs: pathlib.Path) -> int:
         # Signals wait while a folder or file is made and recorded, so nothing
         # exists on disk that the rollback does not know about. The caller's
         # own mask is restored afterwards, not cleared.
-        mask = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-        try:
+        with signals_held(signals):
             step()
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
     def make_folder(folder):
         try:
@@ -805,7 +817,7 @@ def cmd_init(docs: pathlib.Path) -> int:
         try:
             st = os.fstat(fd)
             entry[1] = (st.st_dev, st.st_ino)
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 fd = None
                 f.write(text)
         finally:
@@ -859,7 +871,18 @@ def cmd_init(docs: pathlib.Path) -> int:
     return 0
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     # --docs may come before or after the subcommand.
     ap.add_argument("--docs", type=pathlib.Path, default=pathlib.Path("docs"))
