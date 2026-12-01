@@ -199,7 +199,7 @@ pointers() { grep -c 'KNOWN_ISSUES.md#ki-' "$DOCS/ROADMAP.md"; }
   python3 - "$DOCS/ROADMAP.md" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
-p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-02' not in l))
+p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-02' not in l), encoding="utf-8")
 PY
   local before; before="$(cat "$DOCS/KNOWN_ISSUES.md")"
   run python3 "$RM" close KI-02 --docs "$DOCS"
@@ -231,7 +231,7 @@ PY
   python3 - "$DOCS/ROADMAP.md" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
-p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-03' not in l))
+p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-03' not in l), encoding="utf-8")
 PY
   run python3 "$RM" check --docs "$DOCS"
   [ "$status" -eq 1 ]
@@ -263,7 +263,7 @@ EOF
   python3 - "$DOCS/ROADMAP.md" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
-p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-03' not in l))
+p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(keepends=True) if 'ki-03' not in l), encoding="utf-8")
 PY
   local before_detail; before_detail="$(cat "$DOCS/KNOWN_ISSUES.md")"
   local before_index; before_index="$(cat "$DOCS/ROADMAP.md")"
@@ -296,7 +296,7 @@ PY
   python3 - "$DOCS/ROADMAP.md" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
-p.write_text(p.read_text(encoding="utf-8").replace("KNOWN_ISSUES.md#ki-01", "KNOWN_ISSUES.md#wrong-anchor"))
+p.write_text(p.read_text(encoding="utf-8").replace("KNOWN_ISSUES.md#ki-01", "KNOWN_ISSUES.md#wrong-anchor"), encoding="utf-8")
 PY
   run python3 "$RM" check --docs "$DOCS"
   [ "$status" -eq 1 ]
@@ -397,7 +397,7 @@ PY
   sed -i.bak 's/ki-01/wrong-anchor/' "$DOCS/ROADMAP.md"
   python3 - "$TEST_TMP/commands.sh" <<'PYCODE'
 import pathlib, sys
-p = pathlib.Path(sys.argv[1]); p.write_text('\n'.join(l for l in p.read_text(encoding="utf-8").splitlines() if ' check ' in l) + '\n')
+p = pathlib.Path(sys.argv[1]); p.write_text('\n'.join(l for l in p.read_text(encoding="utf-8").splitlines() if ' check ' in l) + '\n', encoding="utf-8")
 PYCODE
   run bash "$TEST_TMP/commands.sh"
   [ "$status" -eq 1 ]
@@ -406,7 +406,7 @@ PYCODE
 @test "QC T3-10: missing trailing pipe refuses with a diagnostic instead of IndexError" {
   python3 - "$DOCS/ROADMAP.md" <<'PY'
 import pathlib,sys
-p=pathlib.Path(sys.argv[1]); p.write_text(p.read_text(encoding="utf-8").replace('| [KI-01](KNOWN_ISSUES.md#ki-01) | first issue | Rare | High |','| [KI-01](KNOWN_ISSUES.md#ki-01)'))
+p=pathlib.Path(sys.argv[1]); p.write_text(p.read_text(encoding="utf-8").replace('| [KI-01](KNOWN_ISSUES.md#ki-01) | first issue | Rare | High |','| [KI-01](KNOWN_ISSUES.md#ki-01)'), encoding="utf-8")
 PY
   run python3 "$RM" check --docs "$DOCS"
   [ "$status" -eq 1 ]
@@ -439,7 +439,7 @@ put_ref() {
   fi
   printf '%s\n' "$1" > "$TEST_TMP/ref.txt"
   # The entry's own Where field gives way to the one under test.
-  python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.write_text(p.read_text(encoding="utf-8").replace("**Where:** [docs](.)\n", "", 1))' "$DOCS/KNOWN_ISSUES.md"
+  python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.write_text(p.read_text(encoding="utf-8").replace("**Where:** [docs](.)\n", "", 1), encoding="utf-8")' "$DOCS/KNOWN_ISSUES.md"
   awk -v f="$TEST_TMP/ref.txt" '
     $0 == "SURVIVOR-ONE" { while ((getline l < f) > 0) print l; next }
     { print }
@@ -1224,7 +1224,7 @@ PY
 
 @test "close: an edit to the detail file after it was read aborts the close" {
   # Fails if close installs documents built from a read that an editor has since changed (KI-57).
-  run close_with 'p = d / "KNOWN_ISSUES.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ENTRY\n")'
+  run close_with 'p = d / "KNOWN_ISSUES.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ENTRY\n", encoding="utf-8")'
   [[ "$output" == *"exit 1"* ]] || false
   grep -q 'EDITOR-ENTRY' "$DOCS/KNOWN_ISSUES.md" || false
   grep -q 'DOOMED-BODY' "$DOCS/KNOWN_ISSUES.md" || false
@@ -1233,7 +1233,7 @@ PY
 
 @test "close: an edit to the index after it was read aborts the close" {
   # Fails if only the first file is re-checked before either is replaced.
-  run close_with 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n")'
+  run close_with 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n", encoding="utf-8")'
   [[ "$output" == *"exit 1"* ]] || false
   grep -q 'EDITOR-ROW' "$DOCS/ROADMAP.md" || false
   grep -q 'DOOMED-BODY' "$DOCS/KNOWN_ISSUES.md"
@@ -1255,7 +1255,7 @@ def replace(src, dst):
     if pathlib.Path(dst).name == "KNOWN_ISSUES.md" and not fired:   # once: never after a rollback
         (d / "KNOWN_ISSUES.md").write_text("EDITOR-REWRITE\n", encoding="utf-8")
         if sys.argv[3] == "edit-index":
-            p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "EDITOR-ROW\n")
+            p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "EDITOR-ROW\n", encoding="utf-8")
         fired.append(1)
 m.os.replace = replace
 try: m.cmd_close(d, 'KI-02')
@@ -1431,6 +1431,7 @@ PY
 }
 
 @test "check: a credential-named target is refused without being opened" {
+  skip_on_windows "ln -s makes a copy without Developer Mode, so the alias is not one"
   # Fails if check reads a file shaped like a secret to look for a fragment, directly or by alias.
   printf 'token = "nothing here"\n' > "$TEST_TMP/credentials.json"
   ln -s credentials.json "$TEST_TMP/settings.txt"
@@ -1521,7 +1522,7 @@ def filled(text):
 for name in ("KNOWN_ISSUES.md", "ENHANCEMENTS.md", "OPEN_QUESTIONS.md"):
     t = (src / name.replace(".md", "-template.md")).read_text(encoding="utf-8")
     example = t[t.index("\n---\n"):]
-    (docs / name).write_text((docs / name).read_text(encoding="utf-8").rstrip("\n") + "\n" + filled(example))
+    (docs / name).write_text((docs / name).read_text(encoding="utf-8").rstrip("\n") + "\n" + filled(example), encoding="utf-8")
 road = (src / "ROADMAP-template.md").read_text(encoding="utf-8")
 rows = [l for l in road.splitlines() if re.match(r"^\| \[(KI|ENH|UNK)-01\]", l)]
 r = (docs / "ROADMAP.md").read_text(encoding="utf-8")
@@ -1568,7 +1569,7 @@ PY
 
 @test "close: an index edit between the two replacements is kept and the detail restored" {
   # Fails if the index is checked once, before the first replacement, and then overwritten (pass 1, Codex 2).
-  run close_with_replace 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n")'
+  run close_with_replace 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n", encoding="utf-8")'
   [[ "$output" == *"exit 1"* ]] || false
   grep -q 'EDITOR-ROW' "$DOCS/ROADMAP.md" || false
   grep -q 'DOOMED-BODY' "$DOCS/KNOWN_ISSUES.md"
@@ -1653,7 +1654,7 @@ d = pathlib.Path(sys.argv[2]); real = m.shutil.copy2; fired = []
 def copy2(src, dst, *a, **kw):
     out = real(src, dst, *a, **kw)
     if pathlib.Path(dst).name.startswith(".roadmap-") and not fired:
-        fired.append(1); p = d / "KNOWN_ISSUES.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDIT-DURING-STAGING\n")
+        fired.append(1); p = d / "KNOWN_ISSUES.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDIT-DURING-STAGING\n", encoding="utf-8")
     return out
 m.shutil.copy2 = copy2
 try: m.cmd_close(d, 'KI-02')
@@ -1697,7 +1698,7 @@ PY
 
 @test "close: a refused install reports one message with its cause" {
   # Fails if a refusal inside install_documents is reported a second time as "originals restored: 1".
-  run close_with_replace 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n")'
+  run close_with_replace 'p = d / "ROADMAP.md"; p.write_text(p.read_text(encoding="utf-8") + "\nEDITOR-ROW\n", encoding="utf-8")'
   [ "$(printf '%s\n' "$output" | grep -c 'refusing\|installation failed')" -eq 1 ]
 }
 
