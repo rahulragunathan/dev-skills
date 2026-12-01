@@ -23,13 +23,14 @@ prepared, or `[Unreleased]` where none is. An
 item dropped rather than built moves to "Decisions taken and not taken". IDs are never
 reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-11-30 (pre-setup batch)
+**Last Updated**: 2026-12-01 (Azure DevOps support)
 
 ## Status
 
-The four skills are in daily use, in Claude Code, Codex and Antigravity. Next is Codex and
-Antigravity setup, with ENH-47. Then the design-review stage, which owns KI-151 and is given the
-most time. The rest is grouped edge cases.
+The four skills are in daily use, in Claude Code, Codex and Antigravity. phase-workflow also
+runs on Azure DevOps and on Windows. Next is ENH-49, external-review on Windows, then ENH-47
+for Codex and Antigravity setup. Then the design-review stage, which owns KI-151 and is given
+the most time. The rest is grouped edge cases.
 
 ## Known Issues
 
@@ -51,6 +52,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
 | [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in this repository's test suites | Likely | Low |
+| [KI-169](KNOWN_ISSUES.md#ki-169) | The design-review tests fail on Windows | Likely | Low |
 | [KI-163](KNOWN_ISSUES.md#ki-163) | Review-record rules leave some rows ambiguous | Rare | Low |
 
 ## Enhancements
@@ -59,6 +61,7 @@ Highest priority first. Priority definitions and full detail in [ENHANCEMENTS.md
 
 | ID | Enhancement | Priority | Effort |
 | ---- | ------------- | ---------- | -------- |
+| [ENH-49](ENHANCEMENTS.md#enh-49) | Run external-review on Windows | High | ~2 days |
 | [ENH-40](ENHANCEMENTS.md#enh-40) | Make Path required in the roadmap check | Medium | ~2 hours |
 | [ENH-45](ENHANCEMENTS.md#enh-45) | Check the release version against the default branch | Medium | ~2 hours |
 | [ENH-46](ENHANCEMENTS.md#enh-46) | Compare Astra, Sol, Neon and Carbon as external reviewers | Medium | ~1 day |
@@ -71,3 +74,5 @@ reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 | ID | Question | Kind |
 | ---- | ---------- | ------ |
+| [UNK-06](OPEN_QUESTIONS.md#unk-06) | Do the Azure DevOps writes work against the live service? | Verification |
+| [UNK-07](OPEN_QUESTIONS.md#unk-07) | Does the dependency scan work on Windows? | Verification |

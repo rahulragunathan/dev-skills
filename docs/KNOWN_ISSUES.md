@@ -696,6 +696,41 @@ Fix each test when its area is next open, with a mutation run as its red evidenc
 
 ---
 
+<a id="ki-169"></a>
+
+## KI-169 — The design-review tests fail on Windows
+
+**Severity:** Low
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Tests
+**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
+
+### What Happens
+
+On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
+failing the job there. The failures were not triaged: they may be test fixtures that assume
+POSIX, or real Windows bugs in its Python helpers.
+
+### Steps To Reproduce
+
+1. Open the CI run of any pull request.
+2. Read the windows-latest job's "design-review suites" step.
+3. It reports failures and passes; it should pass, or skip with reasons.
+
+### Example Scenario
+
+A change breaks design-review's grading on Windows and CI stays green.
+
+### Notes For A Fix
+
+Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
+step required on Windows. KI-151 owns this harness; fix it there.
+
+**Source:** this phase's CI runs, 2026-12-01.
+
+---
+
 <a id="ki-163"></a>
 
 ## KI-163 — Review-record rules leave some rows ambiguous

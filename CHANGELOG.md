@@ -10,6 +10,8 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-01 — Azure DevOps support
+
 ### Added
 
 - **phase-workflow runs on Azure DevOps.** A new `repo_manager.py` makes every host call for the
@@ -25,7 +27,12 @@ here — the plugin manifest's version is the only record of them.
   provisional until a real phase confirms each one.
 - **`discover-repo.sh`**: phase start's discovery, on either host, as one script.
 - **CI**: a GitHub Actions workflow runs the suites on macOS, Linux and Windows (Git Bash) for
-  every pull request, with a read-only token, no secrets and pinned actions.
+  every pull request, with a read-only token, no secrets and pinned actions, plus a job on
+  macOS's own Python 3.9, the oldest the helpers support. external-review's suites, and
+  design-review's on Windows, report without failing the job until their Windows work lands.
+- **Filed**: `ENH-49` (external-review on Windows, the plan's second phase), `KI-169`
+  (the design-review tests fail on Windows), `UNK-06` (the Azure DevOps writes against the live
+  service) and `UNK-07` (the dependency scan on Windows).
 
 ### Fixed
 
@@ -1460,7 +1467,8 @@ corrections are recorded here.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/dev-skills/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.6...v2.6.0
 [2.5.6]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.5...v2.5.6
 [2.5.5]: https://github.com/rahulragunathan/dev-skills/compare/v2.5.4...v2.5.5

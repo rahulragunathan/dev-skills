@@ -22,6 +22,37 @@ Priority is about value, not urgency. Effort is a rough estimate — a session, 
 
 ---
 
+<a id="enh-49"></a>
+
+## ENH-49 — Run external-review on Windows
+
+**Priority:** High · **Effort:** ~2 days
+**Where:** [codex-ladder.py](../skills/external-review/codex-ladder.py) — `json.loads(path.read_text())` · **Regression Net:** `skills/external-review/tests/`
+
+### What It Is
+
+external-review cannot run one review on Windows. The Codex ladder is empty (cp1252
+decoding), every probe fails (`deadline.py` calls Unix-only `os.killpg`), a Gemini prompt over
+about 32 KB exceeds the Windows command-line cap, and the Codex export breaks on drive-letter
+paths and the 260-character path limit. Its suites report in CI without failing on Windows.
+
+### Why It Matters
+
+A phase run on a Windows machine has no external review there; the review has to run from
+another machine.
+
+### Notes For The Work
+
+Phase 2 of the plan `~/.claude/plans/2026-11-30-azure-devops-windows-plan.md` covers it: UTF-8
+in the external-review helpers, a Job Object for `deadline.py`, a long-path-safe export
+module, the Gemini prompt on stdin once a probe shows no tool can run, the scratchpad locked
+with `icacls`, and the suites required on the Windows runner. The shared Windows rules and the
+CI workflow already exist from 2.7.0.
+
+**Source:** the user — Windows handoff, 2026-11-30.
+
+---
+
 <a id="enh-40"></a>
 
 ## ENH-40 — Make Path required in the roadmap check
