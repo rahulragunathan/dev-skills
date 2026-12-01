@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release-tag.sh — Confirm the approved PR merged, and publish its tag at the merge commit; safe to rerun.
 #
-#   bash release-tag.sh --approved-sha VALUE --pr VALUE --repo VALUE --tag VALUE --origin-url VALUE --origin-push-url VALUE
+#   bash release-tag.sh --approved-sha VALUE --pr VALUE --repo VALUE --tag VALUE --origin-url VALUE --origin-push-url VALUE [--host github|azure] [--repo-id GUID]
 #
 # phase-workflow's SKILL.md says where each value comes from: the phase record, the hand-off, or
 # an earlier step's output. Nothing is read from the caller's environment.
@@ -11,9 +11,9 @@
 set -euo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-usage() { echo "usage: release-tag.sh --approved-sha VALUE --pr VALUE --repo VALUE --tag VALUE --origin-url VALUE --origin-push-url VALUE" >&2; exit 64; }
+usage() { echo "usage: release-tag.sh --approved-sha VALUE --pr VALUE --repo VALUE --tag VALUE --origin-url VALUE --origin-push-url VALUE [--host github|azure] [--repo-id GUID]" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
-APPROVED_SHA="" PR="" REPO="" TAG="" ORIGIN_URL="" ORIGIN_PUSH_URL=""
+APPROVED_SHA="" PR="" REPO="" TAG="" ORIGIN_URL="" ORIGIN_PUSH_URL="" HOST=github REPO_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --approved-sha) val "${2-}"; APPROVED_SHA="$2"; shift 2 ;;
@@ -22,16 +22,22 @@ while [ $# -gt 0 ]; do
     --tag) val "${2-}"; TAG="$2"; shift 2 ;;
     --origin-url) val "${2-}"; ORIGIN_URL="$2"; shift 2 ;;
     --origin-push-url) val "${2-}"; ORIGIN_PUSH_URL="$2"; shift 2 ;;
+    --host) val "${2-}"; HOST="$2"; shift 2 ;;
+    --repo-id) val "${2-}"; REPO_ID="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
 done
 [ -n "$APPROVED_SHA" ] && [ -n "$PR" ] && [ -n "$REPO" ] && [ -n "$TAG" ] && [ -n "$ORIGIN_URL" ] && [ -n "$ORIGIN_PUSH_URL" ] || usage
 
-CURRENT_SHA="$(gh pr view "$PR" -R "$REPO" --json headRefOid --jq .headRefOid)"
+# Host calls go through repo_manager.py, beside this script, so the steps read the same on
+# GitHub and Azure DevOps.
+rmgr() { python3 -I -X utf8 "$here/repo_manager.py" "$@" --host "$HOST" --repo "$REPO" ${REPO_ID:+--repo-id "$REPO_ID"}; }
+
+CURRENT_SHA="$(rmgr pr-view --pr "$PR" --fields headRefOid)"
 [ "$CURRENT_SHA" = "$APPROVED_SHA" ] || { echo "SIGN-OFF INVALID — PR HEAD CHANGED"; exit 1; }
-SHA="$(gh pr view "$PR" -R "$REPO" --json state,mergeCommit \
-       --jq 'if .state=="MERGED" and .mergeCommit then .mergeCommit.oid else empty end')"
+IFS=$'\t' read -r STATE SHA <<< "$(rmgr pr-view --pr "$PR" --fields state,mergeCommit)"
+[ "$STATE" = MERGED ] || SHA=""
 [ -n "$SHA" ] || { echo "NOT MERGED — stop; do not tag"; exit 1; }
 git check-ref-format "refs/tags/$TAG"
 bash "$here/publish-release.sh" \

@@ -342,7 +342,7 @@ prepare_documented_release() {
   mkdir -p "$TEST_TMP/bin"
   cat > "$TEST_TMP/bin/gh" <<'SH'
 #!/bin/bash
-case "$*" in *mergeCommit*) echo "$MERGE_SHA" ;; *) echo "$APPROVED_SHA" ;; esac
+case "$*" in *mergeCommit*) printf '{"state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$MERGE_SHA" ;; *) printf '{"headRefOid":"%s"}\n' "$APPROVED_SHA" ;; esac
 SH
   chmod +x "$TEST_TMP/bin/gh"
   extract_fence release-tag "$TEST_TMP/release.sh" "$PLUGIN_CHECKOUT/skills/phase-workflow/SKILL.md"
@@ -961,7 +961,7 @@ prune_in() {
 publish_record() {
   extract_fence publish-record "$TEST_TMP/publish.sh" "$BATS_TEST_DIRNAME/../SKILL.md"
   mkdir -p "$TEST_TMP/bin"
-  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "$FAKE_PR_HEAD" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "{\\"headRefOid\\":\\"$FAKE_PR_HEAD\\"}" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
   chmod +x "$TEST_TMP/bin/gh"
   export FAKE_PR_HEAD="$1"
   printf 'record\n' > "$TEST_TMP/record.md"
@@ -1151,7 +1151,7 @@ origin_refused() {
 @test "the review record reaches the PR only while the PR head is the gate's" {
   # Fails if a push straight to the remote after the gate lets the old record land on a new head (Codex 12).
   publish_record "$(git rev-parse HEAD)"
-  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo 0000000000000000000000000000000000000000 ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "{\\"headRefOid\\":\\"0000000000000000000000000000000000000000\\"}" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
   PATH="$TEST_TMP/bin:$PATH" run bash "$TEST_TMP/publish.sh"
   [ "$status" -ne 0 ] || false
   [ "$(grep -c '^pr edit' "$TEST_TMP/gh-calls")" -eq 0 ]
@@ -1233,7 +1233,7 @@ origin_refused() {
 @test "the published record names the head it was reviewed at" {
   # Fails if a record published onto a moved head cannot be told from a current one (Codex 4).
   publish_record "$(git rev-parse HEAD)"
-  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "$FAKE_PR_HEAD" ;; *"pr edit"*) if [ "${@: -1}" = - ]; then cat > "%s/published"; else cp "${@: -1}" "%s/published"; fi ;; esac\n' "$TEST_TMP" "$TEST_TMP" "$TEST_TMP" > "$TEST_TMP/bin/gh"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s/gh-calls"\ncase "$*" in *headRefOid*) echo "{\\"headRefOid\\":\\"$FAKE_PR_HEAD\\"}" ;; *"pr edit"*) if [ "${@: -1}" = - ]; then cat > "%s/published"; else cp "${@: -1}" "%s/published"; fi ;; esac\n' "$TEST_TMP" "$TEST_TMP" "$TEST_TMP" > "$TEST_TMP/bin/gh"
   PATH="$TEST_TMP/bin:$PATH" run bash "$TEST_TMP/publish.sh"
   [ "$status" -eq 0 ] || false
   grep -q "$(git rev-parse HEAD)" "$TEST_TMP/published"
@@ -1246,7 +1246,7 @@ publish_fake() {
 #!/bin/bash
 case "\$*" in
   *headRefOid*) if [ -e "$TEST_TMP/edited" ] && [ -n "\$NOVIEW" ]; then exit 1; fi
-                if [ -e "$TEST_TMP/edited" ] && [ -n "\$MOVE" ]; then echo ffffffffffffffffffffffffffffffffffffffff; else echo "\$FAKE_PR_HEAD"; fi ;;
+                if [ -e "$TEST_TMP/edited" ] && [ -n "\$MOVE" ]; then echo '{"headRefOid":"ffffffffffffffffffffffffffffffffffffffff"}'; else echo "{\"headRefOid\":\"\$FAKE_PR_HEAD\"}"; fi ;;
   *"pr edit"*) if [ "\${@: -1}" = - ]; then cat > "$TEST_TMP/published"; else touch "$TEST_TMP/body-file"; fi
                touch "$TEST_TMP/edited" ;;
 esac
@@ -1459,7 +1459,7 @@ SH
 @test "merge: a PR head other than the approved one stops before the merge" {
   # Fails if merge.sh merges when the PR moved after sign-off.
   mkdir -p "$TEST_TMP/bin"
-  printf '#!/bin/sh\ncase "$*" in *"pr merge"*) touch "%s/MERGED" ;; *headRefOid*) echo 0000000000000000000000000000000000000000 ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
+  printf '#!/bin/sh\ncase "$*" in *"pr merge"*) touch "%s/MERGED" ;; *headRefOid*) echo "{\\"headRefOid\\":\\"0000000000000000000000000000000000000000\\"}" ;; esac\n' "$TEST_TMP" > "$TEST_TMP/bin/gh"
   chmod +x "$TEST_TMP/bin/gh"
   PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/merge.sh" --merge-method squash --approved-sha "$TASK_SHA" \
     --pr 1 --repo fixture/repo --phase-branch feature/x --default-branch main
@@ -1487,7 +1487,7 @@ SH
   # deletes the default branch.
   git push -q origin main
   mkdir -p "$TEST_TMP/bin"
-  printf '#!/bin/sh\necho "${FAKE_MERGED_HEAD:-}"\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
+  printf '#!/bin/sh\nif [ -n "${FAKE_MERGED_HEAD:-}" ]; then echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$FAKE_MERGED_HEAD\\"}"; else echo "{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"\\"}"; fi\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"
   args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
         --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
   git push -q origin "$TASK_SHA:refs/heads/feature/x"

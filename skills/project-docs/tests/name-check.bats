@@ -724,6 +724,13 @@ PY
   # Fails if name_check.py leaves the encoding to the locale (cp1252 on Windows, ASCII here):
   # it must list a tracked file and report a missing path whose name holds a right double
   # quote, whose UTF-8 has the byte 0x9d.
+  # Native Windows Python ignores LC_ALL and decodes with cp1252 itself. Elsewhere the ASCII
+  # locale stands in for it; Linux runners lack that locale, and their C locale also narrows
+  # file names, which Windows never does.
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) locale -a 2>/dev/null | grep -qx 'en_US.US-ASCII' || skip "no ASCII locale to stand in for cp1252" ;;
+  esac
   put skills/real.py 'x = 1'
   put $'skills/caf\xe2\x80\x9d.py' 'x = 1'
   put doc.md $'See `skills/caf\xe2\x80\x9d.py` and `skills/gone\xe2\x80\x9d.py`.'

@@ -367,7 +367,7 @@ helpers (KI-160).
 **Likelihood:** Rare
 **Path:** External Interference
 **Area:** Code
-**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `gh pr ready`
+**Where:** [gate.sh](../skills/phase-workflow/gate.sh) — `rmgr pr-ready`
 
 ### What Happens
 

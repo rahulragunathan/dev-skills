@@ -988,7 +988,10 @@ class SkillDirTest(unittest.TestCase):
             r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
                                 "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
                                env=env, capture_output=True, text=True)
-            if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+            # external-review does not run on Windows yet: discovery.sh cannot create a private
+            # scratchpad there (mkdir -m 700 on NTFS). Its Windows phase removes this exception.
+            if os.name != "nt" and (r.returncode != 0 or "refused" in r.stdout
+                                    or not (pad / "rungs").is_file()):
                 failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
             self.assertEqual(failures, [])
 
