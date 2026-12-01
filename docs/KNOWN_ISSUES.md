@@ -495,7 +495,7 @@ fixture through `insteadOf`, so they need another way to reach the bare reposito
 
 ### What Happens
 
-Six Windows cases the 2.7.0 work left open:
+Windows cases the 2.7.0 work left open:
 
 - A Ctrl+C between a file change and its recording leaves `roadmap.py` unable to roll it back,
   since Windows has no signal mask (`signals_held`).
@@ -507,10 +507,11 @@ Six Windows cases the 2.7.0 work left open:
 - On Windows, `TemporaryDirectory()` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
   ignores its 0700 mode, so `repo_manager.py`'s request file inherits the temporary folder's
   ACL; later versions restrict it.
-- `find_program()` accepts a drive-relative PATH entry (`\tools`) as absolute on Python 3.9
-  to 3.12, drops a quoted entry (`"C:\Program Files\GitHub CLI"`) that `shutil.which()` read,
-  and refuses a `.cmd` under a folder holding `&` or `^`, which cmd.exe reads correctly inside
-  quotes. No test makes a planted program compete with the configured one.
+- `find_program()` accepts a PATH entry rooted on the current drive (`\tools`) as absolute
+  on Python 3.9 to 3.12, skips a quoted entry (`"C:\Program Files\GitHub CLI"`, which
+  `shutil.which()` does not read either), and refuses a `.cmd` under a folder holding `&` or
+  `^`, which cmd.exe reads correctly inside quotes. No test makes a planted program compete
+  with the configured one.
 - `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
   page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
   whose name holds a backslash or drive letter.
@@ -530,7 +531,9 @@ Windows server, gets less protection there than on macOS or Linux.
 
 Treat name-surrogate reparse points as links, defer a Windows interrupt until the change is
 recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 adds that for
-the review scratchpad), and refuse undecodable `az` output instead of replacing it.
+the review scratchpad), and refuse undecodable `az` output instead of replacing it. In
+`find_program()`, require a drive or UNC root, strip quotes from PATH entries, narrow the
+`.cmd` refusal to `%` and `!`, and test with competing programs that print different output.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
 
@@ -556,15 +559,23 @@ Found by the third review pass, after the loop's stop rule:
   for a PR that is neither merged nor completing.
 - `--poll-seconds` accepts negative and non-finite values (a traceback), treats `0` as the
   default, and the merge loop sleeps the full interval past its deadline.
-- A policy list holding `null` or a row without a configuration raises or is skipped, and a
-  policy reply with no `value` reads as no policies.
+- During phase-start discovery, `merge_methods()` reads an effective-policy reply with no
+  `value` as no policies. During checks, `policy_state()` refuses a reply that is not a list,
+  but a list holding `null` raises and a row without a configuration is skipped.
 - A queued build whose policy sets `manualQueueOnly` is waited on, though it needs a person.
 - A record thread reopened between the thread list and the comment update has its first
-  comment overwritten.
+  comment overwritten (Path: External Interference).
 - An Azure DevOps organisation segment is checked only as a command token, so `..` reaches the
   `--org` URL's path.
 - Tests: no case for a Build or Status known only by type id, a running policy of another
-  type, or an unknown PR status in `pr-merge`.
+  type, or an unknown PR status in `pr-merge`; and none runs the step scripts under bash 3.2
+  or covers a successful Azure DevOps gate and cleanup, so a step script that went back to
+  `${REPO_ID:+--repo-id "$REPO_ID"}` could pass CI.
+- Every step script passes `--repo-id`, empty on GitHub, so `repo_manager.py` reads an empty
+  value as none and cannot tell a GitHub call from an Azure DevOps call that lost its GUID
+  until the Azure DevOps check refuses it. The six `rmgr()` wrappers are copies of one line,
+  and the comment above five of them blames bash 3.2 alone: the one-word result comes from
+  expanding the old form inside the `IFS=$'\t' read` that some of them feed.
 
 ### Steps To Reproduce
 
@@ -683,8 +694,10 @@ Source: gpt-6.2-sol:high (sol-c3-11, sol-c3-12), gemini-4-neon-high (neon-c3-7).
 - The step scripts split tab-separated fields with `IFS=$'\t' read`, which merges two tabs, so
   an empty field in the middle shifts the rest.
 - The project list stops at a page shorter than the page size and follows no continuation
-  token; the effective merge-policy and PR policy lists are read in one request each, so a
-  full first page hides the rest.
+  token. The effective merge-policy list is read in one request and ignores the
+  `continuation_token` `az devops invoke` returns, so even a short or empty first page can hide
+  the rest. The PR policy evaluations are read in one request too; whether the service
+  truncates that list is unverified.
 - `pr-view` maps a completed PR with no merge commit yet to `MERGED`; `release-tag.sh` then
   stops without tagging, and resuming at §4 step 5 repeats until the commit appears.
 
