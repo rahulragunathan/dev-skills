@@ -1502,11 +1502,12 @@ SH
   # deletes the default branch.
   git push -q origin main
   mkdir -p "$TEST_TMP/bin"
-  printf '#!/bin/sh\nif [ -n "${FAKE_MERGED_HEAD:-}" ]; then echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$FAKE_MERGED_HEAD\\"}"; else echo "{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"\\"}"; fi\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
+  printf '#!/bin/sh\nif [ -n "${FAKE_MERGED_HEAD:-}" ]; then echo "{\\"state\\":\\"MERGED\\",\\"headRefOid\\":\\"$FAKE_MERGED_HEAD\\"}"; else echo "{\\"state\\":\\"OPEN\\",\\"headRefOid\\":\\"${FAKE_OPEN_HEAD:-}\\"}"; fi\n' > "$TEST_TMP/bin/gh"; chmod +x "$TEST_TMP/bin/gh"; win_shim "$TEST_TMP/bin/gh"
   args=(--pr 1 --repo fixture/repo --approved-sha "$TASK_SHA" --default-branch main
         --origin-url "$FETCH_URL" --origin-push-url "$PUSH_URL")
   git push -q origin "$TASK_SHA:refs/heads/feature/x"
-  FAKE_MERGED_HEAD="" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch feature/x
+  # An open PR still has the approved head: only its state says it is not merged.
+  FAKE_MERGED_HEAD="" FAKE_OPEN_HEAD="$TASK_SHA" PATH="$TEST_TMP/bin:$PATH" run bash "$SKILL_DIR/branch-cleanup.sh" "${args[@]}" --phase-branch feature/x
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"APPROVED MERGE NOT CONFIRMED"* ]] || false
   [ -n "$(git ls-remote --heads origin refs/heads/feature/x)" ]
