@@ -42,7 +42,7 @@ PR_IDENTITY="$(rmgr pr-view --pr "$PR" --fields state,isCrossRepository,headRefN
   || { echo "PR IDENTITY CHANGED — return to the gate"; exit 1; }
 # The merge is pinned to the approved head; the outcome is read back whatever the merge
 # command returned, since a queued or auto-merged PR is not an error.
-OUTCOME="$(rmgr pr-merge --pr "$PR" --method "$MERGE_METHOD" --approved-sha "$APPROVED_SHA")"
+OUTCOME="$(rmgr pr-merge --pr "$PR" --method "$MERGE_METHOD" --approved-sha "$APPROVED_SHA" --base "$DEFAULT_BRANCH")"
 IFS=$'\t' read -r STATE CURRENT_SHA PENDING MERGE_RC <<< "$OUTCOME"
 [ "$CURRENT_SHA" = "$APPROVED_SHA" ] || { echo "SIGN-OFF INVALID — PR HEAD CHANGED"; exit 1; }
 case "$STATE" in
@@ -51,6 +51,8 @@ case "$STATE" in
     case "$PENDING" in
       queued) echo "QUEUED — wait for completion; resume at step 2, do not tag" ;;
       auto) echo "PENDING — auto-merge awaits requirements; resume at step 2, do not tag" ;;
+      policy) echo "PENDING — a branch policy has not passed (named above); rerun once it clears, do not tag" ;;
+      completing) echo "PENDING — Azure DevOps is completing the merge; resume at step 2, do not tag" ;;
       *) echo "MERGE NOT CONFIRMED — command exit $MERGE_RC; inspect checks, reviews and queue status" ;;
     esac
     exit 1 ;;

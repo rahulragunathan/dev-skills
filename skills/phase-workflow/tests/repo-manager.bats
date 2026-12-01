@@ -163,7 +163,28 @@ case "$*" in
   *"devops project list"*) printf '%s\n' "$FAKE_AZ_PROJECTS" ;;
   *"repos policy list"*) printf '%s\n' "$FAKE_AZ_POLICIES" ;;
   *"repos list"*) printf '%s\n' "$FAKE_AZ_REPOS" ;;
-  *"repos pr show"*) printf '%s\n' "$FAKE_AZ_PR" ;;
+  *"repos pr show"*)
+    # Once a completion PATCH has landed, the PR reads as completed.
+    if [ -e "$TEST_TMP/completed" ]; then printf '%s\n' "${FAKE_AZ_PR/\"active\"/\"completed\"}"
+    else printf '%s\n' "$FAKE_AZ_PR"; fi ;;
+  *"repos pr policy list"*) printf '%s\n' "${FAKE_AZ_EVALUATIONS:-[]}" ;;
+  *"repos pr update"*) ;;
+  *"devops invoke"*)
+    # Keep the request body (the file named by --in-file, in the current folder) and answer
+    # with FAKE_AZ_<RESOURCE>_<METHOD>.
+    n=$(ls "$TEST_TMP"/in-*.json 2>/dev/null | wc -l | tr -d ' ')
+    args=("$@"); resource="" method="" file=""
+    for i in "${!args[@]}"; do
+      case "${args[$i]}" in
+        --resource) resource="${args[$((i+1))]}" ;;
+        --http-method) method="${args[$((i+1))]}" ;;
+        --in-file) file="${args[$((i+1))]}" ;;
+      esac
+    done
+    [ -z "$file" ] || cp "$file" "$TEST_TMP/in-$((n+1))-$resource-$method.json"
+    [ "$resource:$method" != "pullRequests:PATCH" ] || ! grep -q '"completed"' "$file" || touch "$TEST_TMP/completed"
+    var="FAKE_AZ_${resource}_${method}"; out="${!var-}"; [ -n "$out" ] || out='{}'
+    printf '%s\n' "$out" ;;
   *) echo "fake az: unexpected call" >&2; exit 2 ;;
 esac
 SH
@@ -293,4 +314,126 @@ rm_az() { run python3 -I -X utf8 "$RM_PY" "$1" --host azure --repo "contoso/Exam
   rm_az merge-methods
   [ "$status" -eq 64 ] || false
   [ ! -e "$TEST_TMP/az-calls" ]
+}
+
+# --- Azure DevOps: the write side --------------------------------------------------------------
+
+SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+@test "azure pr-create: a draft PR whose title and body never reach the command line" {
+  # Fails if the title or body is passed as an argument (on Windows, cmd.exe would read & and
+  # %VAR% in them), the PR is not a draft, or the refs are not full refs.
+  azure_fixture
+  printf 'Fix & ship %%PATH%% "now"\n' > "$TEST_TMP/title"; printf 'Body text.\n' > "$TEST_TMP/body"
+  FAKE_AZ_pullRequests_POST='{"pullRequestId":12}' \
+    rm_az pr-create --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 12 ] || false
+  ! grep -q 'ship' "$TEST_TMP/az-calls" || false
+  body="$(cat "$TEST_TMP"/in-*-pullRequests-POST.json)"
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["isDraft"] is True and d["sourceRefName"]=="refs/heads/feature/x" and d["targetRefName"]=="refs/heads/main" and d["title"]=="Fix & ship %PATH% \"now\"", d' "$body"
+}
+
+@test "azure pr-create: a description over 4,000 characters is refused before any call" {
+  # Fails if a body Azure DevOps would cut or refuse is sent.
+  azure_fixture
+  printf 'T\n' > "$TEST_TMP/title"; head -c 4001 /dev/zero | tr '\0' x > "$TEST_TMP/body"
+  rm_az pr-create --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
+  [ "$status" -eq 1 ] || false
+  [ ! -e "$TEST_TMP/az-calls" ]
+}
+
+@test "azure pr-ready: marks the PR ready with az repos pr update" {
+  # Fails if the draft flag is not cleared on this PR.
+  azure_fixture
+  rm_az pr-ready --repo-id "$GUID" --pr 7
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q -- "repos pr update --id 7 --draft false" "$TEST_TMP/az-calls"
+}
+
+evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlocking":%s,"type":{"displayName":"%s"}}}' "$@"; }
+
+@test "azure pr-checks: approved and not-applicable pass; optional and disabled policies are ignored" {
+  # Fails if a policy that cannot block the merge holds it, or a passing set is not exit 0.
+  azure_fixture
+  FAKE_AZ_EVALUATIONS="[$(evaluation approved true true Build),$(evaluation notApplicable true true Comments),$(evaluation rejected true false Optional),$(evaluation rejected false true Off)]" \
+    rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "azure pr-checks: a pending blocking policy waits, and a rejected or unknown one stops" {
+  # Fails if a queued reviewer policy, a rejected build or an unknown status passes.
+  azure_fixture
+  FAKE_AZ_EVALUATIONS="[$(evaluation queued true true 'Minimum number of reviewers')]" \
+    rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"WAITING ON Minimum number of reviewers"* ]] || false
+  FAKE_AZ_EVALUATIONS="[$(evaluation rejected true true Build)]" rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
+  [ "$status" -eq 1 ] || false
+  [[ "$output" == *"REJECTED Build"* ]] || false
+  FAKE_AZ_EVALUATIONS="[$(evaluation strange true true Build)]" rm_az pr-checks --repo-id "$GUID" --pr 7 --wait-seconds 0
+  [ "$status" -eq 1 ]
+}
+
+@test "azure pr-merge: completes pinned to the approved head, then reads the merge back" {
+  # Fails if completion is sent without lastMergeSourceCommit, with another strategy, with
+  # policy bypass, or deleting the source branch; or the outcome is not read back.
+  azure_fixture
+  rm_az pr-merge --repo-id "$GUID" --pr 7 --method merge --approved-sha "$TIP" --base main --settle-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "$(printf 'MERGED\t%s\tnone\t0' "$TIP")" ] || false
+  body="$(cat "$TEST_TMP"/in-*-pullRequests-PATCH.json)"
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); o=d["completionOptions"]; assert d["status"]=="completed" and d["lastMergeSourceCommit"]["commitId"]==sys.argv[2] and o["mergeStrategy"]=="noFastForward" and o["bypassPolicy"] is False and o["deleteSourceBranch"] is False, d' "$body" "$TIP"
+}
+
+@test "azure pr-merge: a pending reviewer policy stops the merge before completion is sent" {
+  # Fails if completion is attempted while a blocking policy is pending.
+  azure_fixture
+  FAKE_AZ_EVALUATIONS="[$(evaluation queued true true 'Minimum number of reviewers')]" \
+    rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"$(printf 'OPEN\t%s\tpolicy\t1' "$TIP")"* ]] || false
+  [[ "$output" == *"WAITING ON Minimum number of reviewers"* ]] || false
+  ! ls "$TEST_TMP"/in-*-pullRequests-PATCH.json 2>/dev/null
+}
+
+@test "azure pr-merge: a completed PR is not completed again, and a retargeted one is refused" {
+  # Fails if a rerun after a lost response sends a second completion, or a PR whose target
+  # branch changed is completed into it.
+  azure_fixture
+  touch "$TEST_TMP/completed"
+  rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base main --settle-seconds 0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == MERGED* ]] || false
+  ! ls "$TEST_TMP"/in-*-pullRequests-PATCH.json 2>/dev/null || false
+  rm "$TEST_TMP/completed"
+  rm_az pr-merge --repo-id "$GUID" --pr 7 --method squash --approved-sha "$TIP" --base release --settle-seconds 0
+  [ "$status" -eq 1 ] || false
+  ! ls "$TEST_TMP"/in-*-pullRequests-PATCH.json 2>/dev/null
+}
+
+@test "azure pr-merge: Azure DevOps rebase is refused" {
+  # Fails if a rebase completion, which rewrites the source branch, is sent.
+  azure_fixture
+  rm_az pr-merge --repo-id "$GUID" --pr 7 --method rebase --approved-sha "$TIP" --base main --settle-seconds 0
+  [ "$status" -eq 1 ] || false
+  ! ls "$TEST_TMP"/in-*-pullRequests-PATCH.json 2>/dev/null
+}
+
+@test "azure pr-publish-record: a closed thread naming the gate SHA, updated on a rerun" {
+  # Fails if the record thread is created active (a comment-resolution policy would then block
+  # the merge), lacks the gate SHA, or a rerun posts a second thread.
+  azure_fixture
+  printf 'the record\n' > "$TEST_TMP/record.md"
+  FAKE_AZ_pullRequestThreads_GET='{"value":[]}' \
+    rm_az pr-publish-record --repo-id "$GUID" --pr 7 --gate-sha "$SHA" --record-file "$TEST_TMP/record.md"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  post="$(cat "$TEST_TMP"/in-*-pullRequestThreads-POST.json)"
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); c=d["comments"][0]["content"]; assert d["status"]=="closed" and sys.argv[2] in c and "the record" in c, d' "$post" "$SHA"
+  existing='{"value":[{"id":31,"comments":[{"id":1,"content":"<!-- phase-workflow review record -->\nold"}]}]}'
+  FAKE_AZ_pullRequestThreads_GET="$existing" \
+    rm_az pr-publish-record --repo-id "$GUID" --pr 7 --gate-sha "$SHA" --record-file "$TEST_TMP/record.md"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(ls "$TEST_TMP"/in-*-pullRequestThreads-POST.json | wc -l | tr -d ' ')" = 1 ] || false
+  ls "$TEST_TMP"/in-*-pullRequestThreadComments-PATCH.json
 }

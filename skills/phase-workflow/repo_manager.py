@@ -36,8 +36,10 @@ import argparse
 import json
 import re
 import shutil
+import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
@@ -151,10 +153,10 @@ class GitHub:
     def pr_ready(self, pr: str) -> None:
         run(["gh", "pr", "ready", pr, "-R", self.repo])
 
-    def pr_checks(self, pr: str) -> None:
+    def pr_checks(self, pr: str, wait_seconds: float) -> None:
         run(["gh", "pr", "checks", pr, "-R", self.repo, "--watch"])
 
-    def pr_merge(self, pr: str, method: str, approved_sha: str) -> list[str]:
+    def pr_merge(self, pr: str, method: str, approved_sha: str, base: str | None) -> list[str]:
         rc = 0
         try:
             run(["gh", "pr", "merge", pr, "-R", self.repo, f"--{method}",
@@ -213,7 +215,9 @@ def azure_identity(url: str) -> str:
 
 
 class AzureDevOps:
+    # Each method used here: its setting in a merge-strategy policy, and its completion name.
     STRATEGY = {"squash": "allowSquash", "merge": "allowNoFastForward"}
+    COMPLETION = {"squash": "squash", "merge": "noFastForward"}
     STATES = {"active": "OPEN", "completed": "MERGED", "abandoned": "CLOSED"}
 
     def __init__(self, repo: str, repo_id: str | None, settle_seconds: float = 10):
@@ -226,16 +230,33 @@ class AzureDevOps:
             raise Refused(f"not an organisation name: {self.org!r}")
         self.org_url = f"https://dev.azure.com/{self.org}"
 
-    def az(self, *args: str):
+    def az(self, *args: str, cwd: str | None = None):
         """An az call bound to the organisation, with folder detection off, answering JSON."""
         argv = ["az", *args, "--org", self.org_url, "--detect", "false", "--output", "json"]
         bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
         if bad:   # checked on every platform, so a test on macOS catches what Windows would refuse
             raise Refused(f"refusing to pass {bad[0]!r} to az")
+        out = run(argv, cwd=cwd)
+        if not out.strip():
+            return {}
         try:
-            return json.loads(run(argv))
+            return json.loads(out)
         except json.JSONDecodeError as exc:
             raise Refused(f"az answered something that is not JSON: {exc}") from None
+
+    def invoke(self, method: str, resource: str, payload: dict | None = None, **route):
+        """A REST call through az devops invoke. The body goes in a file in a private
+        temporary folder, named relative to it, so no text and no path with spaces is an
+        argument."""
+        args = ["devops", "invoke", "--area", "git", "--resource", resource,
+                "--route-parameters", *(f"{k}={v}" for k, v in route.items()),
+                "--http-method", method, "--api-version", "7.1"]
+        with tempfile.TemporaryDirectory() as tmp:
+            if payload is not None:
+                with open(os.path.join(tmp, "body.json"), "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(payload, f)
+                args += ["--in-file", "body.json"]
+            return self.az(*args, cwd=tmp)
 
     def project_id(self) -> str:
         found = [p["id"] for p in self.az("devops", "project", "list", "--top", "1000").get("value", [])
@@ -325,8 +346,126 @@ class AzureDevOps:
             values.append(as_gh(value))
         return values
 
-    def __getattr__(self, name):
-        raise Refused(f"Azure DevOps {name.replace('_', '-')} is not built yet")
+    def route(self, data: dict, pr: str) -> dict:
+        return {"project": data["repository"]["project"]["id"], "repositoryId": self.repo_id,
+                "pullRequestId": pr}
+
+    def pr_create(self, base: str, head: str, title: str, body: str) -> str:
+        if len(body) > 4000:
+            raise Refused(f"the PR description is {len(body)} characters; Azure DevOps takes 4,000")
+        for ref in (base, head):
+            if not re.fullmatch(r"[\w./-]+", ref) or ".." in ref:
+                raise Refused(f"not a branch name: {ref!r}")
+        repo = self.repository()
+        made = self.invoke("POST", "pullRequests",
+                           {"sourceRefName": f"refs/heads/{head}", "targetRefName": f"refs/heads/{base}",
+                            "title": title, "description": body, "isDraft": True},
+                           project=repo["project"]["id"], repositoryId=repo["id"])
+        number = made.get("pullRequestId")
+        if not isinstance(number, int):
+            raise Refused("Azure DevOps did not return a PR number")
+        return str(number)
+
+    def pr_ready(self, pr: str) -> None:
+        self.pull_request(pr)
+        self.az("repos", "pr", "update", "--id", pr, "--draft", "false")
+
+    def policy_state(self, pr: str) -> tuple[list[str], list[str]]:
+        """The enabled, blocking policies still pending, and those that stop the merge."""
+        waiting, stopped = [], []
+        for evaluation in self.az("repos", "pr", "policy", "list", "--id", pr):
+            conf = evaluation.get("configuration") or {}
+            if conf.get("isEnabled") is not True or conf.get("isBlocking") is not True:
+                continue
+            name = (conf.get("type") or {}).get("displayName") or "a policy"
+            status = evaluation.get("status")
+            if status in ("approved", "notApplicable"):
+                continue
+            if status in ("queued", "running"):
+                waiting.append(name)
+            elif status in ("rejected", "broken"):
+                stopped.append(f"REJECTED {name}")
+            else:
+                stopped.append(f"UNKNOWN STATE {status!r} for {name}")
+        return waiting, stopped
+
+    def pr_checks(self, pr: str, wait_seconds: float) -> None:
+        self.pull_request(pr)
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            waiting, stopped = self.policy_state(pr)
+            if stopped:
+                raise Refused("; ".join(stopped))
+            if not waiting:
+                return
+            if time.monotonic() >= deadline:
+                raise Refused(f"WAITING ON {', '.join(waiting)}")
+            time.sleep(30)
+
+    @staticmethod
+    def check_target(data: dict, base: str) -> None:
+        if strip_heads(data.get("targetRefName") or "") != base:
+            raise Refused(f"the PR targets {data.get('targetRefName')}, not {base}")
+
+    def pr_merge(self, pr: str, method: str, approved_sha: str, base: str) -> list[str]:
+        if method not in self.STRATEGY:
+            raise Refused(f"Azure DevOps {method} is not used: it rewrites the source branch")
+        data = self.pull_request(pr)
+        head = (data.get("lastMergeSourceCommit") or {}).get("commitId") or ""
+        self.check_target(data, base)
+        if data.get("status") == "completed":
+            return ["MERGED", head, "none", "0"]     # a rerun after a lost response
+        if data.get("status") != "active":
+            return [self.STATES.get(data.get("status"), str(data.get("status"))), head, "none", "1"]
+        if data.get("completionQueueTime"):
+            return ["OPEN", head, "completing", "0"]  # a completion is already in flight
+        waiting, stopped = self.policy_state(pr)
+        if waiting or stopped:
+            print("; ".join(stopped + [f"WAITING ON {w}" for w in waiting]), file=sys.stderr)
+            return ["OPEN", head, "policy", "1"]
+        if head != approved_sha:
+            return ["OPEN", head, "none", "1"]
+        rc = 0
+        try:
+            # Azure DevOps refuses the completion when lastMergeSourceCommit is not the head:
+            # the --match-head-commit of this host.
+            self.invoke("PATCH", "pullRequests",
+                        {"status": "completed", "lastMergeSourceCommit": {"commitId": approved_sha},
+                         "completionOptions": {"mergeStrategy": self.COMPLETION[method],
+                                               "deleteSourceBranch": False, "bypassPolicy": False}},
+                        **self.route(data, pr))
+        except Refused as exc:
+            print(exc, file=sys.stderr)
+            rc = 1
+        deadline = time.monotonic() + self.settle_seconds
+        while True:
+            data = self.pull_request(pr)
+            merged = data.get("status") == "completed" and (data.get("lastMergeCommit") or {}).get("commitId")
+            if merged or time.monotonic() >= deadline:
+                break
+            time.sleep(5)
+        self.check_target(data, base)
+        state = self.STATES.get(data.get("status"), str(data.get("status")))
+        pending = "completing" if state == "OPEN" and data.get("completionQueueTime") else "none"
+        return [state, (data.get("lastMergeSourceCommit") or {}).get("commitId") or "", pending, str(rc)]
+
+    MARKER = "<!-- phase-workflow review record -->"
+
+    def pr_publish_record(self, pr: str, gate_sha: str, record: str) -> None:
+        route = self.route(self.pull_request(pr), pr)
+        content = f"{self.MARKER}\nReview record for {gate_sha}.\n\n{record}\n"
+        threads = self.invoke("GET", "pullRequestThreads", **route).get("value", [])
+        mine = [th for th in threads
+                if ((th.get("comments") or [{}])[0].get("content") or "").startswith(self.MARKER)]
+        if mine:
+            comment = mine[0]["comments"][0]
+            self.invoke("PATCH", "pullRequestThreadComments", {"content": content},
+                        **route, threadId=mine[0]["id"], commentId=comment["id"])
+        else:
+            # Closed from the start, so a comment-resolution policy never waits on it.
+            self.invoke("POST", "pullRequestThreads",
+                        {"comments": [{"parentCommentId": 0, "content": content, "commentType": 1}],
+                         "status": "closed"}, **route)
 
 
 def strip_heads(ref: str) -> str:
@@ -364,6 +503,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--body-file")
     ap.add_argument("--settle-seconds", type=float, default=10,
                     help="Azure DevOps: how long a PR head may lag its branch tip")
+    ap.add_argument("--wait-seconds", type=float, default=1800,
+                    help="Azure DevOps pr-checks: how long to wait for pending policies")
     args = ap.parse_args(argv)
     # Values that reach a host CLI as arguments are checked here, so none can pass for a flag.
     if args.pr is not None and not re.fullmatch(r"[1-9][0-9]*", args.pr):
@@ -379,6 +520,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
              "pr-publish-record": ["pr", "gate_sha", "record_file"]}
     if args.host == "azure" and args.operation not in ("repo-identity", "repo-id"):
         needs.setdefault(args.operation, []).append("repo_id")
+    if args.host == "azure" and args.operation == "pr-merge":
+        needs["pr-merge"].append("base")
     if args.repo_id is not None and not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", args.repo_id):
         ap.error("--repo-id must be a repository GUID")
     if args.operation == "repo-id" and args.host != "azure":
@@ -414,11 +557,11 @@ def main(argv: list[str]) -> int:
         elif op == "pr-ready":
             host.pr_ready(args.pr)
         elif op == "pr-checks":
-            host.pr_checks(args.pr)
+            host.pr_checks(args.pr, args.wait_seconds)
         elif op == "pr-merge":
             if args.method not in METHODS:
                 raise Refused(f"unknown merge method: {args.method}")
-            print("\t".join(host.pr_merge(args.pr, args.method, args.approved_sha)))
+            print("\t".join(host.pr_merge(args.pr, args.method, args.approved_sha, args.base)))
         elif op == "pr-publish-record":
             host.pr_publish_record(args.pr, args.gate_sha, read_record(args.record_file))
     except (Refused, KeyError, TypeError) as exc:
