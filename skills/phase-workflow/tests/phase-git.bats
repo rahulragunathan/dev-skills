@@ -1421,7 +1421,7 @@ SH
   [ -z "$(git config --get-regexp '^branch\.feature/x\.' || true)" ]
 }
 
-@test "after the merge, §4 returns to the default branch so prune deletes the phase branch" {
+@test "after the merge, the merge cycle returns to the default branch so prune deletes the phase branch" {
   # Fails if §4 prunes while the merged phase branch is still checked out, so prune skips it
   # and it is never deleted (KI-156). Without the step, return.sh is empty and the branch stays.
   ki46_extract_cleanup
