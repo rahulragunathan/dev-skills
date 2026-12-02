@@ -863,9 +863,9 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ -z "$(grep -vx false "$TEST_TMP/az-telemetry")" ] || { cat "$TEST_TMP/az-telemetry"; false; }
 }
 
-@test "azure: az runs outside the request folder, which is removed after the call" {
-  # Fails if az runs inside the folder holding the request body: a child az leaves running
-  # there (its telemetry upload) keeps that folder on Windows, so it cannot be removed.
+@test "azure: az runs in a private request folder, removed after the call" {
+  # Fails if az runs in a shared folder such as /tmp, where python -m would import a module
+  # another user planted there, or if the request folder is left behind.
   azure_fixture
   printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
   FAKE_AZ_pullRequests_POST='{"pullRequestId":12}' \
@@ -873,16 +873,15 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
     --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
   [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
   cwd="$(tail -1 "$TEST_TMP/az-cwd")"
-  in_file="$(tail -1 "$TEST_TMP/az-calls" | sed -n 's/.*--in-file \([^ ]*\).*/\1/p')"
-  [[ "$in_file" =~ ^repo-manager-[0-9a-f]{16}/body\.json$ ]] || { echo "in-file: $in_file"; false; }
-  [ -d "$cwd" ] || false
-  [ ! -e "$cwd/${in_file%/body.json}" ] || false
+  shared="$(python3 -I -c 'import os, tempfile; print(os.path.realpath(tempfile.gettempdir()))')"
+  [ "$(cd "$cwd" 2>/dev/null && pwd -P)" != "$shared" ] || { echo "az ran in $shared"; false; }
+  [ ! -e "$cwd" ] || { echo "left: $cwd"; false; }
   [ -z "$stderr" ]
 }
 
-@test "azure: a child az leaves running does not stop the request folder being removed" {
-  # Fails if a step whose az call succeeded fails with WinError 32 because a detached child
-  # az started still holds a folder the step removes, as az's telemetry upload did.
+@test "azure: a request folder a child az still holds is left with a note, and az's answer stands" {
+  # Fails if a step whose az call succeeded fails with WinError 32 because a detached child az
+  # started (its telemetry upload) still holds the request folder, or if the body is left in it.
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "only Windows refuses to remove a folder another process works in" ;; esac
   azure_fixture
   printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
@@ -891,7 +890,10 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
     --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
   [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
   [ "$output" = 12 ] || false
-  [ -z "$stderr" ] || { echo "$stderr"; false; }
+  [[ "$stderr" == *"note: could not remove "* ]] || { echo "$stderr"; false; }
+  left="$(printf '%s\n' "$stderr" | sed -n 's/^note: could not remove \(.*\): .*/\1/p' | head -1)"
+  [ -n "$left" ] || false
+  [ ! -e "$(cygpath -u "$left")/body.json" ]
 }
 
 @test "a host CLI missing on Windows is named as no .exe or .cmd" {

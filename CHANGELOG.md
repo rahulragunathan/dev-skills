@@ -16,11 +16,9 @@ here — the plugin manifest's version is the only record of them.
 
 - **Azure DevOps on Windows.** az's telemetry upload is a detached process that kept
   `repo_manager.py`'s request folder as its working folder, so removing the folder failed with
-  `WinError 32` after az had answered, and a write that succeeded was reported as failed. az
-  now runs in the system temp folder, with the request body in a private folder inside it, so
-  a process az leaves running never holds the folder that is removed. Every `az` call also runs
-  with `AZURE_CORE_COLLECT_TELEMETRY=false`, and a request folder that still cannot be removed
-  is left with a note on stderr rather than failing the step.
+  `WinError 32` after az had answered, and a write that succeeded was reported as failed. Every
+  `az` call now runs with `AZURE_CORE_COLLECT_TELEMETRY=false`, and a request folder that still
+  cannot be removed is left, empty, with a note on stderr rather than failing the step.
 - **A missing host CLI on Windows** is named as no `.exe` or `.cmd` on `PATH`, since native
   Python cannot start an extensionless Git Bash script.
 - **`red-check.sh`** finds a Windows venv's `.venv/Scripts/python.exe` without `--python`.

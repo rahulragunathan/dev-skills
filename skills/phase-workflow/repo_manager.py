@@ -36,7 +36,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import secrets
 import shutil
 import os
 import subprocess
@@ -127,8 +126,9 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None,
 
 def remove_request_folder(path: str) -> None:
     """Remove invoke()'s request folder. az has answered by now, so a folder another process
-    still holds (on Windows, a virus scanner reading the body) is left with a note: failing here
-    would report a write that happened as one that did not."""
+    still holds (on Windows, a child az left running in it) is left with a note: failing here
+    would report a write that happened as one that did not. Windows lets the files inside go,
+    so what stays is the empty folder."""
     for attempt in range(3):
         try:
             shutil.rmtree(path)
@@ -322,25 +322,21 @@ class AzureDevOps:
 
     def invoke(self, method: str, resource: str, payload: dict | None = None,
                query: dict | None = None, **route):
-        """A REST call through az devops invoke. az runs in the system temp folder, and the body
-        goes in a private folder inside it, named by a relative path of plain tokens: no text and
-        no path with spaces is an argument, and a child az leaves running holds only the temp
-        folder, never the one removed here."""
+        """A REST call through az devops invoke. az runs in a private temporary folder, never a
+        shared one (python -m puts its working folder on sys.path), and the body goes in a file
+        there, named relative to it, so no text and no path with spaces is an argument."""
         args = ["devops", "invoke", "--area", "git", "--resource", resource,
                 "--route-parameters", *(f"{k}={v}" for k, v in route.items()),
                 "--http-method", method, "--api-version", "7.1"]
         if query:
             args += ["--query-parameters", *(f"{k}={v}" for k, v in query.items())]
-        base = tempfile.gettempdir()
-        if payload is None:
-            return self.az(*args, cwd=base)
-        name = f"repo-manager-{secrets.token_hex(8)}"   # mkdtemp's names can hold "_", not a plain token
-        folder = os.path.join(base, name)
-        os.mkdir(folder, 0o700)
+        folder = tempfile.mkdtemp()
         try:
-            with open(os.path.join(folder, "body.json"), "w", encoding="utf-8", newline="\n") as f:
-                json.dump(payload, f)
-            return self.az(*args, "--in-file", f"{name}/body.json", cwd=base)
+            if payload is not None:
+                with open(os.path.join(folder, "body.json"), "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(payload, f)
+                args += ["--in-file", "body.json"]
+            return self.az(*args, cwd=folder)
         finally:
             remove_request_folder(folder)
 
