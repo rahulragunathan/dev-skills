@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+bats_require_minimum_version 1.5.0   # run --separate-stderr
 #
 # repo_manager.py: one PR and repository interface over GitHub (gh) and Azure DevOps (az).
 # Fake gh and az on PATH record each call and answer from FAKE_* variables, so no service is
@@ -162,6 +163,7 @@ azure_fixture() {
   cat > "$TEST_TMP/bin/az" <<'SH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$TEST_TMP/az-calls"
+printf '%s\n' "${AZURE_CORE_COLLECT_TELEMETRY-unset}" >> "$TEST_TMP/az-telemetry"
 for a in "$@"; do
   [[ "$a" =~ ^[A-Za-z0-9._:/=@+~,-]+$ ]] || { echo "fake az: not a plain token: $a" >&2; exit 3; }
 done
@@ -196,6 +198,10 @@ case "$*" in
       esac
     done
     [ -z "$file" ] || cp "$file" "$TEST_TMP/in-$((n+1))-$resource-$method.json"
+    # As az's telemetry upload does: a detached child that keeps this folder as its own.
+    [ -z "${FAKE_AZ_HOLD_CWD:-}" ] || python3 -I -c 'import subprocess, sys
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' </dev/null >/dev/null 2>&1
     [ "$resource:$method" != "pullRequests:PATCH" ] || ! grep -q '"completed"' "$file" || touch "$TEST_TMP/completed"
     if [ "$resource:$method" = "policyConfigurations:GET" ]; then printf '{"value":%s}\n' "$FAKE_AZ_POLICIES"; exit 0; fi
     var="FAKE_AZ_${resource}_${method}"; out="${!var-}"; [ -n "$out" ] || out='{}'
@@ -840,4 +846,47 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$status" -eq 1 ] || false
   [[ "$output" == *ci.example.invalid/run/1* ]] || false
   [[ "$output" != *s3cret* ]]
+}
+
+@test "azure: every az call runs with telemetry collection off" {
+  # Fails if az starts its detached telemetry upload, which on Windows holds the request folder
+  # so it cannot be removed (WinError 32).
+  azure_fixture
+  printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
+  FAKE_AZ_pullRequests_POST='{"pullRequestId":12}' \
+    rm_az pr-create --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  rm_az pr-ready --repo-id "$GUID" --pr 7
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -s "$TEST_TMP/az-telemetry" ] || false
+  [ -z "$(grep -vx false "$TEST_TMP/az-telemetry")" ] || { cat "$TEST_TMP/az-telemetry"; false; }
+}
+
+@test "azure: a request folder still held after az returns is left with a note, and az's answer stands" {
+  # Fails if a held request folder fails a step whose az call succeeded (WinError 32 on
+  # Windows), so a PR that was created is reported as not created; or if the folder is left
+  # holding the request body.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "only Windows refuses to remove a folder another process works in" ;; esac
+  azure_fixture
+  printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
+  FAKE_AZ_HOLD_CWD=1 FAKE_AZ_pullRequests_POST='{"pullRequestId":12}' \
+    run --separate-stderr python3 -I -X utf8 "$RM_PY" pr-create --host azure --repo "contoso/Example Project/web app" \
+    --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
+  [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
+  [ "$output" = 12 ] || false
+  [[ "$stderr" == *"note: could not remove "* ]] || { echo "$stderr"; false; }
+  left="$(printf '%s\n' "$stderr" | sed -n 's/^note: could not remove \(.*\): .*/\1/p' | head -1)"
+  [ -n "$left" ] || false
+  [ ! -e "$(cygpath -u "$left")/body.json" ]
+}
+
+@test "a host CLI missing on Windows is named as no .exe or .cmd" {
+  # Fails if Windows reports only "not installed" while an extensionless Git Bash az script
+  # sits on PATH, which native Python cannot start.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "Windows program lookup" ;; esac
+  mkdir -p "$TEST_TMP/only"; printf '#!/bin/bash\necho never\n' > "$TEST_TMP/only/az"; chmod +x "$TEST_TMP/only/az"
+  py="$(command -v python3)"
+  PATH="$TEST_TMP/only" run "$py" -I -X utf8 "$RM_PY" repo-id --host azure --repo "contoso/Example Project/web app"
+  [ "$status" -ne 0 ] || false
+  [[ "$output" == *"no az.exe or az.cmd on an absolute PATH entry (Git Bash scripts without an extension are not used)"* ]] || { echo "$output"; false; }
 }
