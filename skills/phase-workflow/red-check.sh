@@ -3,7 +3,8 @@
 #
 #   bash red-check.sh --base VALUE --test-file VALUE --test-path VALUE --test VALUE [--python PATH]
 #
-# --python is the interpreter that runs pytest; by default the project's .venv/bin/python.
+# --python is the interpreter that runs pytest; by default the project's .venv/bin/python, or
+# .venv/Scripts/python.exe where only that exists, as in a Windows venv.
 #
 # phase-workflow's SKILL.md says where each value comes from: the phase record, the hand-off, or
 # an earlier step's output. Nothing is read from the caller's environment.
@@ -14,7 +15,7 @@ set -euo pipefail
 
 usage() { echo "usage: red-check.sh --base VALUE --test-file VALUE --test-path VALUE --test VALUE [--python PATH]" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
-BASE="" TEST_FILE="" TEST_PATH="" TEST="" PY="$PWD/.venv/bin/python"
+BASE="" TEST_FILE="" TEST_PATH="" TEST="" PY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) val "${2-}"; BASE="$2"; shift 2 ;;
@@ -32,6 +33,12 @@ done
 # It names the file itself: no trailing slash, no `.`, no newline.
 case "$TEST_PATH" in /*|.|./|..|../*|*/..|*/../*|*/|*"
 "*) echo "--test-path must name a file inside the repository: $TEST_PATH"; exit 64 ;; esac
+if [ -z "$PY" ]; then   # a Windows venv keeps its interpreter in Scripts
+  PY="$PWD/.venv/bin/python"
+  if [ ! -x "$PY" ] && [ -x "$PWD/.venv/Scripts/python.exe" ]; then
+    PY="$PWD/.venv/Scripts/python.exe"
+  fi
+fi
 case "$PY" in /*) ;; */*) PY="$PWD/$PY" ;; esac   # a relative path, not a bare name on PATH: the test runs from the audit tree
 
 WT="$(mktemp -d)"

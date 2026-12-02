@@ -10,6 +10,22 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-02
+
+### Fixed
+
+- **Azure DevOps on Windows.** az's telemetry upload is a detached process that kept
+  `repo_manager.py`'s request folder as its working folder, so removing the folder failed with
+  `WinError 32` after az had answered, and a write that succeeded was reported as failed. Every
+  `az` call now runs with `AZURE_CORE_COLLECT_TELEMETRY=false`, and a request folder that still
+  cannot be removed is left, empty, with a note on stderr rather than failing the step.
+- **A missing host CLI on Windows** is named as no `.exe` or `.cmd` on `PATH`, since native
+  Python cannot start an extensionless Git Bash script.
+- **`red-check.sh`** finds a Windows venv's `.venv/Scripts/python.exe` without `--python`.
+- **The osv-scanner install hint** names each platform's installer: `winget` on Windows,
+  Homebrew on macOS, the releases page elsewhere.
+- **`repo-manager.bats`** declares the bats 1.5.0 it needs, which ends warning BW02.
+
 ## [2.7.0] - 2026-12-01 — Azure DevOps support
 
 ### Added

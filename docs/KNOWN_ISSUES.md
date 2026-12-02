@@ -543,8 +543,8 @@ Windows cases the 2.7.0 work left open:
 - `roadmap.py` checks a resolved citation path written with backslashes against a credential
   pattern that splits on `/`.
 - `name_check.py`'s `through_symlink` splits a path on `/` only.
-- On Windows, `TemporaryDirectory()` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
-  ignores its 0700 mode, so `repo_manager.py`'s request file inherits the temporary folder's
+- On Windows, `os.mkdir(path, 0o700)` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
+  ignores its mode, so `repo_manager.py`'s request folder inherits the temporary folder's
   ACL; later versions restrict it.
 - `find_program()` accepts a PATH entry rooted on the current drive (`\tools`) as absolute
   on Python 3.9 to 3.12, skips a quoted entry (`"C:\Program Files\GitHub CLI"`, which

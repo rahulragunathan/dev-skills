@@ -1518,6 +1518,17 @@ SH
   [ -n "$(git ls-remote --heads origin refs/heads/main)" ]
 }
 
+@test "red check: a Windows .venv is found without --python" {
+  # Fails if red-check.sh tries only .venv/bin/python, which a Windows venv does not have: it
+  # keeps its interpreter at .venv/Scripts/python.exe.
+  mkdir -p .venv/Scripts tests
+  printf 'def test_x():\n    assert False\n' > tests/test_x.py
+  printf '#!/bin/sh\nexit 1\n' > .venv/Scripts/python.exe; chmod +x .venv/Scripts/python.exe
+  run bash "$SKILL_DIR/red-check.sh" --base "$TASK_SHA" --test-file tests/test_x.py --test-path tests/test_x.py --test tests/test_x.py
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"EXIT 1"* ]]
+}
+
 @test "red check: --python names the interpreter when the project keeps no .venv" {
   # Fails if red-check.sh can only run $PWD/.venv/bin/python.
   mkdir -p tests "$TEST_TMP/env"

@@ -166,7 +166,24 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
   rm -f "$BIN/osv-scanner" "$BIN/osv-scanner.cmd"
   scan
   [ "$status" -eq 2 ] || false
-  [[ "$output" == *"osv-scanner is not installed"*"brew install osv-scanner"* ]]
+  case "$(uname -s)" in
+    Darwin) hint="brew install osv-scanner" ;;
+    MINGW*|MSYS*|CYGWIN*) hint="winget install Google.OSVScanner" ;;
+    *) hint="https://github.com/google/osv-scanner/releases" ;;
+  esac
+  [[ "$output" == *"osv-scanner is not installed — $hint"* ]]
+}
+
+@test "the install hint names each platform's own installer" {
+  # Fails if Windows or Linux is told to use Homebrew, or a platform gets no hint at all.
+  hint() {
+    python3 -I -X utf8 -c 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1]); m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m); print(m.install_hint(sys.argv[2]))' "$SCAN" "$1"
+  }
+  [ "$(hint win32)" = "winget install Google.OSVScanner" ] || false
+  [ "$(hint darwin)" = "brew install osv-scanner" ] || false
+  [ "$(hint linux)" = "https://github.com/google/osv-scanner/releases" ]
 }
 
 @test "a v1 scanner and a scanner failure each exit 2" {

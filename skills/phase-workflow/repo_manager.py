@@ -92,6 +92,9 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
     """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd."""
     exe = find_program(argv[0])
     if exe is None:
+        if os.name == "nt":
+            raise Refused(f"no {argv[0]}.exe or {argv[0]}.cmd on an absolute PATH entry "
+                          "(Git Bash scripts without an extension are not used)")
         raise Refused(f"{argv[0]} is not installed or not on an absolute PATH entry")
     command: list[str] | str = [exe, *argv[1:]]
     if exe.lower().endswith((".cmd", ".bat")):
@@ -116,6 +119,24 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         detail = re.sub(r"(https?://[^\s?#]+)[?#]\S*", r"\1", detail)
         raise Refused(f"{' '.join(argv[:2])} failed: {detail}")
     return out
+
+
+def remove_request_folder(path: str) -> None:
+    """Remove invoke()'s request folder. az has answered by now, so a folder another process
+    still holds (on Windows, a child az left running in it) is left with a note: failing here
+    would report a write that happened as one that did not. Windows lets the files inside go,
+    so what stays is the empty folder."""
+    for attempt in range(3):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            reason = exc
+            if attempt < 2:
+                time.sleep(0.2)
+    print(f"note: could not remove {path}: {reason}", file=sys.stderr)
 
 
 def origin_url() -> str:
@@ -286,6 +307,10 @@ class AzureDevOps:
         bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
         if bad:   # checked on every platform, so a test on macOS catches what Windows would refuse
             raise Refused(f"refusing to pass {bad[0]!r} to az")
+        # Telemetry off: its upload is a detached child that outlives az, and on Windows it holds
+        # the request folder invoke() runs az in, so the folder cannot be removed. Set here, not
+        # passed as env=, which on Windows would hand az every other name in upper case.
+        os.environ["AZURE_CORE_COLLECT_TELEMETRY"] = "false"
         out = run(argv, cwd=cwd)
         if not out.strip():
             return {}
@@ -296,20 +321,23 @@ class AzureDevOps:
 
     def invoke(self, method: str, resource: str, payload: dict | None = None,
                query: dict | None = None, **route):
-        """A REST call through az devops invoke. The body goes in a file in a private
-        temporary folder, named relative to it, so no text and no path with spaces is an
-        argument."""
+        """A REST call through az devops invoke. az runs in a private temporary folder, never a
+        shared one (python -m puts its working folder on sys.path), and the body goes in a file
+        there, named relative to it, so no text and no path with spaces is an argument."""
         args = ["devops", "invoke", "--area", "git", "--resource", resource,
                 "--route-parameters", *(f"{k}={v}" for k, v in route.items()),
                 "--http-method", method, "--api-version", "7.1"]
         if query:
             args += ["--query-parameters", *(f"{k}={v}" for k, v in query.items())]
-        with tempfile.TemporaryDirectory() as tmp:
+        folder = tempfile.mkdtemp()
+        try:
             if payload is not None:
-                with open(os.path.join(tmp, "body.json"), "w", encoding="utf-8", newline="\n") as f:
+                with open(os.path.join(folder, "body.json"), "w", encoding="utf-8", newline="\n") as f:
                     json.dump(payload, f)
                 args += ["--in-file", "body.json"]
-            return self.az(*args, cwd=tmp)
+            return self.az(*args, cwd=folder)
+        finally:
+            remove_request_folder(folder)
 
     def project_id(self) -> str:
         # Clone URLs ignore case, so a project is matched whatever its case; every page is read.
