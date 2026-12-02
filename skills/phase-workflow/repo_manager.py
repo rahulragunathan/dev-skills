@@ -88,10 +88,8 @@ def find_program(name: str) -> str | None:
     return None
 
 
-def run(argv: list[str], stdin: str | None = None, cwd: str | None = None,
-        env: dict[str, str] | None = None) -> str:
-    """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd.
-    env adds to the inherited environment."""
+def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> str:
+    """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd."""
     exe = find_program(argv[0])
     if exe is None:
         if os.name == "nt":
@@ -111,8 +109,7 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None,
         command = f'"{system_cmd}" /d /s /c ""{exe}" {" ".join(argv[1:])}"'
     # Bytes, not text: in text mode Windows would turn each \n of stdin into \r\n.
     done = subprocess.run(command, input=None if stdin is None else stdin.encode("utf-8"),
-                          capture_output=True, cwd=cwd,
-                          env=None if env is None else {**os.environ, **env})
+                          capture_output=True, cwd=cwd)
     out = done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     if done.returncode != 0:
         # Both streams: gh pr checks, for one, names the failed check on stdout. A URL keeps
@@ -311,8 +308,10 @@ class AzureDevOps:
         if bad:   # checked on every platform, so a test on macOS catches what Windows would refuse
             raise Refused(f"refusing to pass {bad[0]!r} to az")
         # Telemetry off: its upload is a detached child that outlives az, and on Windows it holds
-        # the request folder invoke() runs az in, so the folder cannot be removed.
-        out = run(argv, cwd=cwd, env={"AZURE_CORE_COLLECT_TELEMETRY": "false"})
+        # the request folder invoke() runs az in, so the folder cannot be removed. Set here, not
+        # passed as env=, which on Windows would hand az every other name in upper case.
+        os.environ["AZURE_CORE_COLLECT_TELEMETRY"] = "false"
+        out = run(argv, cwd=cwd)
         if not out.strip():
             return {}
         try:
