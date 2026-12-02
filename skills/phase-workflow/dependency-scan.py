@@ -103,7 +103,7 @@ OVERRIDE = re.compile(r"^\s*\[\[\s*PackageOverrides\s*\]\]|PackageOverrides\s*="
 
 def install_hint(platform: str = sys.platform) -> str:
     """How to install osv-scanner here."""
-    if platform == "win32":
+    if platform in ("win32", "cygwin", "msys"):
         return "winget install Google.OSVScanner"
     if platform == "darwin":
         return "brew install osv-scanner"

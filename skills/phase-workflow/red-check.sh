@@ -35,7 +35,7 @@ case "$TEST_PATH" in /*|.|./|..|../*|*/..|*/../*|*/|*"
 "*) echo "--test-path must name a file inside the repository: $TEST_PATH"; exit 64 ;; esac
 if [ -z "$PY" ]; then   # a Windows venv keeps its interpreter in Scripts
   PY="$PWD/.venv/bin/python"
-  if [ ! -e "$PY" ] && [ -e "$PWD/.venv/Scripts/python.exe" ]; then
+  if [ ! -x "$PY" ] && [ -x "$PWD/.venv/Scripts/python.exe" ]; then
     PY="$PWD/.venv/Scripts/python.exe"
   fi
 fi
