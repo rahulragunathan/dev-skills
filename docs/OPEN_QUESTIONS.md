@@ -36,6 +36,14 @@ through `az devops invoke` and `az repos pr update`. The route names and payload
 Microsoft's REST documentation and are tested against a fake `az` only: no scratch Azure
 DevOps repository was available, by the user's choice.
 
+The first run on Windows against a live repository (2026-12-01) confirmed the read
+side: identity, GUID, default branch and merge methods. It raised three points the first live
+phase must also check against that repository's policies:
+
+- the PR creator's own vote can count toward the minimum number of reviewers;
+- unresolved comment threads block completion, which the record thread must not trip;
+- a push requeues build validation, so a fix after review waits for a new build.
+
 **What Settles It:** the first real Azure DevOps phase reads back each write (the draft PR, its
 ready state, the completed merge with its merge commit, the closed record thread) and confirms
 it; then the "provisional" notes come out of README and phase-workflow, and the next

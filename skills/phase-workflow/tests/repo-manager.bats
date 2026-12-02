@@ -164,6 +164,7 @@ azure_fixture() {
 #!/bin/bash
 printf '%s\n' "$*" >> "$TEST_TMP/az-calls"
 printf '%s\n' "${AZURE_CORE_COLLECT_TELEMETRY-unset}" >> "$TEST_TMP/az-telemetry"
+printf '%s\n' "$PWD" >> "$TEST_TMP/az-cwd"
 for a in "$@"; do
   [[ "$a" =~ ^[A-Za-z0-9._:/=@+~,-]+$ ]] || { echo "fake az: not a plain token: $a" >&2; exit 3; }
 done
@@ -862,10 +863,26 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ -z "$(grep -vx false "$TEST_TMP/az-telemetry")" ] || { cat "$TEST_TMP/az-telemetry"; false; }
 }
 
-@test "azure: a request folder still held after az returns is left with a note, and az's answer stands" {
-  # Fails if a held request folder fails a step whose az call succeeded (WinError 32 on
-  # Windows), so a PR that was created is reported as not created; or if the folder is left
-  # holding the request body.
+@test "azure: az runs outside the request folder, which is removed after the call" {
+  # Fails if az runs inside the folder holding the request body: a child az leaves running
+  # there (its telemetry upload) keeps that folder on Windows, so it cannot be removed.
+  azure_fixture
+  printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
+  FAKE_AZ_pullRequests_POST='{"pullRequestId":12}' \
+    run --separate-stderr python3 -I -X utf8 "$RM_PY" pr-create --host azure --repo "contoso/Example Project/web app" \
+    --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
+  [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
+  cwd="$(tail -1 "$TEST_TMP/az-cwd")"
+  in_file="$(tail -1 "$TEST_TMP/az-calls" | sed -n 's/.*--in-file \([^ ]*\).*/\1/p')"
+  [[ "$in_file" =~ ^repo-manager-[0-9a-f]{16}/body\.json$ ]] || { echo "in-file: $in_file"; false; }
+  [ -d "$cwd" ] || false
+  [ ! -e "$cwd/${in_file%/body.json}" ] || false
+  [ -z "$stderr" ]
+}
+
+@test "azure: a child az leaves running does not stop the request folder being removed" {
+  # Fails if a step whose az call succeeded fails with WinError 32 because a detached child
+  # az started still holds a folder the step removes, as az's telemetry upload did.
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "only Windows refuses to remove a folder another process works in" ;; esac
   azure_fixture
   printf 'T\n' > "$TEST_TMP/title"; printf 'B\n' > "$TEST_TMP/body"
@@ -874,10 +891,7 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
     --repo-id "$GUID" --base main --head feature/x --title-file "$TEST_TMP/title" --body-file "$TEST_TMP/body"
   [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
   [ "$output" = 12 ] || false
-  [[ "$stderr" == *"note: could not remove "* ]] || { echo "$stderr"; false; }
-  left="$(printf '%s\n' "$stderr" | sed -n 's/^note: could not remove \(.*\): .*/\1/p' | head -1)"
-  [ -n "$left" ] || false
-  [ ! -e "$(cygpath -u "$left")/body.json" ]
+  [ -z "$stderr" ] || { echo "$stderr"; false; }
 }
 
 @test "a host CLI missing on Windows is named as no .exe or .cmd" {

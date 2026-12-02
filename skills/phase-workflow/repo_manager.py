@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import secrets
 import shutil
 import os
 import subprocess
@@ -88,10 +89,15 @@ def find_program(name: str) -> str | None:
     return None
 
 
-def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> str:
-    """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd."""
+def run(argv: list[str], stdin: str | None = None, cwd: str | None = None,
+        env: dict[str, str] | None = None) -> str:
+    """Run a host CLI and return its stdout. Never through a shell, except cmd.exe for a .cmd.
+    env adds to the inherited environment."""
     exe = find_program(argv[0])
     if exe is None:
+        if os.name == "nt":
+            raise Refused(f"no {argv[0]}.exe or {argv[0]}.cmd on an absolute PATH entry "
+                          "(Git Bash scripts without an extension are not used)")
         raise Refused(f"{argv[0]} is not installed or not on an absolute PATH entry")
     command: list[str] | str = [exe, *argv[1:]]
     if exe.lower().endswith((".cmd", ".bat")):
@@ -106,7 +112,8 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         command = f'"{system_cmd}" /d /s /c ""{exe}" {" ".join(argv[1:])}"'
     # Bytes, not text: in text mode Windows would turn each \n of stdin into \r\n.
     done = subprocess.run(command, input=None if stdin is None else stdin.encode("utf-8"),
-                          capture_output=True, cwd=cwd)
+                          capture_output=True, cwd=cwd,
+                          env=None if env is None else {**os.environ, **env})
     out = done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     if done.returncode != 0:
         # Both streams: gh pr checks, for one, names the failed check on stdout. A URL keeps
@@ -116,6 +123,23 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         detail = re.sub(r"(https?://[^\s?#]+)[?#]\S*", r"\1", detail)
         raise Refused(f"{' '.join(argv[:2])} failed: {detail}")
     return out
+
+
+def remove_request_folder(path: str) -> None:
+    """Remove invoke()'s request folder. az has answered by now, so a folder another process
+    still holds (on Windows, a virus scanner reading the body) is left with a note: failing here
+    would report a write that happened as one that did not."""
+    for attempt in range(3):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            reason = exc
+            if attempt < 2:
+                time.sleep(0.2)
+    print(f"note: could not remove {path}: {reason}", file=sys.stderr)
 
 
 def origin_url() -> str:
@@ -286,7 +310,9 @@ class AzureDevOps:
         bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
         if bad:   # checked on every platform, so a test on macOS catches what Windows would refuse
             raise Refused(f"refusing to pass {bad[0]!r} to az")
-        out = run(argv, cwd=cwd)
+        # Telemetry off: its upload is a detached child that outlives az, and on Windows it holds
+        # the request folder invoke() runs az in, so the folder cannot be removed.
+        out = run(argv, cwd=cwd, env={"AZURE_CORE_COLLECT_TELEMETRY": "false"})
         if not out.strip():
             return {}
         try:
@@ -296,20 +322,27 @@ class AzureDevOps:
 
     def invoke(self, method: str, resource: str, payload: dict | None = None,
                query: dict | None = None, **route):
-        """A REST call through az devops invoke. The body goes in a file in a private
-        temporary folder, named relative to it, so no text and no path with spaces is an
-        argument."""
+        """A REST call through az devops invoke. az runs in the system temp folder, and the body
+        goes in a private folder inside it, named by a relative path of plain tokens: no text and
+        no path with spaces is an argument, and a child az leaves running holds only the temp
+        folder, never the one removed here."""
         args = ["devops", "invoke", "--area", "git", "--resource", resource,
                 "--route-parameters", *(f"{k}={v}" for k, v in route.items()),
                 "--http-method", method, "--api-version", "7.1"]
         if query:
             args += ["--query-parameters", *(f"{k}={v}" for k, v in query.items())]
-        with tempfile.TemporaryDirectory() as tmp:
-            if payload is not None:
-                with open(os.path.join(tmp, "body.json"), "w", encoding="utf-8", newline="\n") as f:
-                    json.dump(payload, f)
-                args += ["--in-file", "body.json"]
-            return self.az(*args, cwd=tmp)
+        base = tempfile.gettempdir()
+        if payload is None:
+            return self.az(*args, cwd=base)
+        name = f"repo-manager-{secrets.token_hex(8)}"   # mkdtemp's names can hold "_", not a plain token
+        folder = os.path.join(base, name)
+        os.mkdir(folder, 0o700)
+        try:
+            with open(os.path.join(folder, "body.json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(payload, f)
+            return self.az(*args, "--in-file", f"{name}/body.json", cwd=base)
+        finally:
+            remove_request_folder(folder)
 
     def project_id(self) -> str:
         # Clone URLs ignore case, so a project is matched whatever its case; every page is read.

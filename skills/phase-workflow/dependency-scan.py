@@ -99,7 +99,15 @@ GLOBAL_VALUES = dict.fromkeys(("-i", "--index-url", "--extra-index-url", "-f", "
 PIN_VALUES = {"--hash": HASH, "--config-settings": CONFIG_SETTING}
 IGNORED_ID = re.compile(r"""(?<![\w-])id\s*=\s*(?:"([^"]+)"|'([^']+)')""")
 OVERRIDE = re.compile(r"^\s*\[\[\s*PackageOverrides\s*\]\]|PackageOverrides\s*=", re.M)
-INSTALL_HINT = "brew install osv-scanner"
+
+
+def install_hint(platform: str = sys.platform) -> str:
+    """How to install osv-scanner here."""
+    if platform == "win32":
+        return "winget install Google.OSVScanner"
+    if platform == "darwin":
+        return "brew install osv-scanner"
+    return "https://github.com/google/osv-scanner/releases"
 
 
 def wanted(name: str) -> bool:
@@ -390,7 +398,7 @@ def scan(root: pathlib.Path, offline: bool) -> int:
             return 3 if gaps else 0
         scanner = shutil.which("osv-scanner")
         if not scanner:
-            say(f"osv-scanner is not installed — {INSTALL_HINT}")
+            say(f"osv-scanner is not installed — {install_hint()}")
             for line in gaps:
                 say(line)
             return 2

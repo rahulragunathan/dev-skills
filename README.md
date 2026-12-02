@@ -65,7 +65,7 @@ The plugin itself needs nothing installed. Each skill checks the tools its curre
 | `agy` | external-review (Gemini reviewer) | Antigravity CLI |
 | `gh` | phase-workflow on GitHub (draft PR, checks, merge, tag) | `brew install gh`, then `gh auth login` |
 | `az` | phase-workflow on Azure DevOps (the same steps) | the Azure CLI, `az extension add --name azure-devops`, then `az login` (`--allow-no-subscriptions` for an account with no Azure subscription) |
-| `osv-scanner` | phase-workflow (the dependency scan at phase end) | `brew install osv-scanner` |
+| `osv-scanner` | phase-workflow (the dependency scan at phase end) | `brew install osv-scanner`; on Windows `winget install Google.OSVScanner` |
 | `git`, `python3` (3.9 or later) | every skill's helpers; the name check lists files with `git` | ship with the Xcode command-line tools. On Windows: Git for Windows (run everything in Git Bash), and a python.org or uv Python, with `python.exe` copied to `python3.exe` beside it and the `python3.exe` App execution alias turned off |
 | `drawio:create-diagram` | design-review (module and flow diagrams) | the `drawio` plugin: add the `rahulragunathan/drawio` marketplace and install it |
 | `bats` | running the test suite | `brew install bats-core`, then `bats skills/*/tests/` and `python3 -X utf8 -m unittest discover tests` |
