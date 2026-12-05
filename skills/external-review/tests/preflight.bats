@@ -22,6 +22,9 @@ setup() {
 
 teardown() { cd /; [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"; }
 
+# preflight.sh with this test's scratchpad, which it makes private on first use.
+preflight() { bash "$PREFLIGHT" --scratchpad "$TEST_TMP/pad" "$@"; }
+
 # Fake CLIs at the process boundary. Each writes what the real one writes.
 fake_codex_ready() {
   cat > "$BIN/codex" <<'EOF'
@@ -62,7 +65,7 @@ EOF
 
 @test "both reviewers ready: reports both and exits 0" {
   fake_codex_ready; fake_agy_ready
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
   [[ "$output" == *"codex"*"READY"* ]] || false
   [[ "$output" == *"gemini"*"READY"* ]]
@@ -72,7 +75,7 @@ EOF
   # THE finding. Quota is account-wide and availability is per model, so the
   # two demand different responses: downshift for one, wait for the other.
   fake_codex_ready; fake_agy_quota
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"QUOTA"* ]] || false
   [[ "$output" != *"gemini"*"UNAVAILABLE"* ]]
 }
@@ -81,20 +84,20 @@ EOF
   # Red if the probe reports only pass/fail: the caller needs to know whether
   # to wait an hour or five days before planning the pass.
   fake_codex_ready; fake_agy_quota
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"110h19m32s"* ]]
 }
 
 @test "an availability error is UNAVAILABLE, so the caller downshifts instead of waiting" {
   fake_codex_ready; fake_agy_unavailable
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"UNAVAILABLE"* ]] || false
   [[ "$output" != *"gemini"*"QUOTA"* ]]
 }
 
 @test "one reviewer ready is exit 0: the pass runs with partial coverage" {
   fake_codex_ready; fake_agy_quota
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
   [[ "$output" == *"PARTIAL"* ]]
 }
@@ -102,19 +105,19 @@ EOF
 @test "no reviewer able to answer is exit 1" {
   fake_agy_quota
   printf '#!/usr/bin/env bash\necho "error: quota" >&2\nexit 1\n' > "$BIN/codex"; chmod +x "$BIN/codex"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 1 ]
 }
 
 @test "a missing CLI is MISSING, and is not confused with a failing one" {
   fake_agy_ready
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"codex"*"MISSING"* ]] || false
   [ "$status" -eq 0 ]
 }
 
 @test "both CLIs missing is exit 1 and says so" {
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 1 ]
   [[ "$output" == *"codex"*"MISSING"* ]] || false
   [[ "$output" == *"gemini"*"MISSING"* ]]
@@ -124,7 +127,7 @@ EOF
   # Codex exits 0 on some quota failures and writes no -o file. Exit status
   # alone cannot tell a finished review from an exhausted account.
   fake_codex_silent_zero; fake_agy_ready
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   # Scoped to the codex line: a bare glob spans newlines, so *"codex"*"READY"*
   # also matches codex on one line and gemini's READY on the next.
   [[ "$(printf '%s\n' "$output" | grep '^codex')" != *"READY"* ]] || false
@@ -142,7 +145,7 @@ echo "[agy] print timeout after 2m0s with turn in progress; returning partial ou
 exit 0
 EOF
   chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"TIMEOUT"* ]] || false
   [[ "$output" != *"gemini"*"QUOTA"* ]] || false
   [[ "$output" != *"gemini"*"READY"* ]]
@@ -158,14 +161,14 @@ echo "error: Individual quota reached. Resets in 110h19m32s." >&2
 exit 0
 EOF
   chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"QUOTA"* ]] || false
   [[ "$output" == *"110h19m32s"* ]]
 }
 
 @test "preflight requires discovered candidates rather than fixed default models" {
   fake_codex_ready; fake_agy_ready
-  run bash "$PREFLIGHT"
+  run preflight
   [ "$status" -eq 1 ]
   [[ "$output" == *"supply discovered"* ]]
 }
@@ -174,7 +177,7 @@ EOF
   fake_codex_ready
   printf '#!/bin/sh\necho ready\necho "print timeout: turn in progress" >&2\n' > "$BIN/agy"
   chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"TIMEOUT"* ]] || false
   [[ "$output" != *"gemini"*"READY"* ]]
 }
@@ -183,7 +186,7 @@ EOF
   fake_codex_ready
   printf '#!/bin/sh\necho thinking\n' > "$BIN/agy"
   chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"NO ANSWER"* ]]
 }
 
@@ -192,7 +195,7 @@ EOF
   printf '#!/bin/sh\nsleep 20 &\necho $! > "%s"\nwait\n' "$TEST_TMP/child" > "$BIN/codex"
   chmod +x "$BIN/codex"
   local started=$SECONDS
-  PREFLIGHT_TIMEOUT=1 run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  PREFLIGHT_TIMEOUT=1 run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
   [ "$((SECONDS - started))" -lt 8 ]
   [[ "$output" == *"codex"*"TIMEOUT"* ]] || false
@@ -214,14 +217,14 @@ echo "$model" >> "$TEST_TMP/models"
 echo ready > "$out"
 SH
   chmod +x "$BIN/codex"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model unavailable --codex-model discovered --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model unavailable --codex-model discovered --gemini-model selected
   [[ "$output" == *"codex"*"discovered"*"READY"* ]] || false
   [ "$(cat "$TEST_TMP/models")" = $'unavailable\ndiscovered' ]
 }
 
 @test "one discovered ladder still reports a missing other reviewer" {
   fake_codex_ready
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected
   [ "$status" -eq 0 ]
   [[ "$output" == *"gemini"*"MISSING"* ]] || false
   [[ "$output" == *"PARTIAL COVERAGE"* ]]
@@ -233,7 +236,7 @@ SH
 echo stream_idle_timeout_ms=300000\
 echo stream_idle_timeout_ms=300000 >&2\
 ' "$BIN/codex"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected
   [ "$status" -eq 0 ]
   [[ "$output" == *"codex"*"READY"* ]]
 }
@@ -243,7 +246,7 @@ echo stream_idle_timeout_ms=300000 >&2\
   sed -i.bak '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 ' "$BIN/codex"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
   grep -Fx 'model_reasoning_effort=high' "$TEST_TMP/codex-args"
 }
@@ -271,7 +274,7 @@ PY
 
 @test "QC T5 preflight: exhausted availability ladder reports each rung once" {
   fake_agy_unavailable
-  run bash "$PREFLIGHT" --gemini-model first --gemini-model last
+  run preflight --gemini-model first --gemini-model last
   [ "$status" -eq 1 ]
   [ "$(printf '%s\n' "$output" | grep -c 'last .*UNAVAILABLE')" -eq 1 ]
 }
@@ -286,7 +289,7 @@ PY
   sed -i.bak '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 ' "$BIN/codex"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected:medium --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected:medium --gemini-model selected
   [ "$status" -eq 0 ]
   grep -Fx 'model_reasoning_effort=medium' "$TEST_TMP/codex-args"
   run grep -Fx 'model_reasoning_effort=high' "$TEST_TMP/codex-args"
@@ -312,7 +315,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 # line, so the assertion has to look for the line rather than for its lack.
 @test "an authoring reviewer does not count toward coverage" {
   fake_codex_ready; fake_agy_ready          # BOTH answer
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -q 'PARTIAL COVERAGE'
 }
@@ -320,7 +323,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 # Fails if excluding the only answering reviewer still reports coverage.
 @test "excluding the only answering reviewer leaves no coverage" {
   fake_codex_ready; fake_agy_unavailable
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
   [ "$status" -ne 0 ]
   printf '%s\n' "$output" | grep -q 'NO REVIEWER CAN ANSWER'
 }
@@ -330,7 +333,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 # operator cannot tell a broken CLI from a disqualified author.
 @test "an excluded reviewer is reported as the author, not as unable to answer" {
   fake_codex_ready; fake_agy_ready
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected --authored-by codex
   # Require a completed pass first: without this the assertions below are
   # satisfied by the "unknown argument: --authored-by" rejection, which
   # contains the string "author" and would pass with the flag unimplemented.
@@ -346,7 +349,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
   sed -i.bak '2i\
 for a in "$@"; do [ "$a" = --effort ] \&\& { echo "error: --model x conflicts with --effort=high" >\&2; exit 2; }; done\
 ' "$BIN/agy"
-  run bash "$PREFLIGHT" --gemini-model gemini-4-neon-xhigh
+  run preflight --gemini-model gemini-4-neon-xhigh
   [[ "$output" == *"gemini"*"READY"* ]]
 }
 
@@ -374,8 +377,8 @@ probe_setup() {
 # rung file it wrote. The fake codex ladder drops the cache path, its first argument.
 discovery_script() {
   local er="$TEST_TMP/er"
-  mkdir -p "$er" "$TEST_TMP/sp"
-  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$er/"
+  mkdir -p "$er"
+  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$BATS_TEST_DIRNAME/../scratchpad.py" "$er/"
   fake_ladder() {   # $1 = file, $2 = shell body, $3 = how many leading args to drop
     printf 'import subprocess, sys\nbody = %s\nsys.exit(subprocess.run(["bash", "-c", body, "ladder", *sys.argv[1 + %s:]]).returncode)\n' \
       "$(printf '%s' "$2" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" "$3" > "$1"
@@ -536,7 +539,7 @@ printf '%s\n' "$@" > "$TEST_TMP/codex-args"
 while [ "$1" != -o ]; do shift; done; echo ready > "$2"
 SH
   chmod +x "$BIN/codex"
-  run bash "$PREFLIGHT" --codex-model m:high --gemini-model g --root "$TEST_TMP/root"
+  run preflight --codex-model m:high --gemini-model g --root "$TEST_TMP/root"
   grep -qx -- '-C' "$TEST_TMP/codex-args" || false
   grep -qxF -- "$TEST_TMP/root" "$TEST_TMP/codex-args"
 }
@@ -547,7 +550,7 @@ SH
   sed -i.bak '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
 ' "$BIN/agy"
-  run bash "$PREFLIGHT" --gemini-model gemini-4-neon
+  run preflight --gemini-model gemini-4-neon
   grep -qx -- '--effort' "$TEST_TMP/agy-args" || false
   grep -qx -- 'high' "$TEST_TMP/agy-args"
 }
@@ -624,7 +627,7 @@ probe_args_in() {
   probe_setup m1:high gemini-4-neon-high
   mkdir -p "$TEST_TMP/my root"
   run "$@" "$TEST_TMP/er/probe.sh" --scratchpad "$TEST_TMP" --root "$TEST_TMP/my root"
-  [ "$(cat "$TEST_TMP/probe-args")" = "$(printf -- '--codex-model\nm1:high\n--gemini-model\ngemini-4-neon-high\n--timeout\n120\n--root\n%s' "$TEST_TMP/my root")" ]
+  [ "$(cat "$TEST_TMP/probe-args")" = "$(printf -- '--codex-model\nm1:high\n--gemini-model\ngemini-4-neon-high\n--timeout\n120\n--scratchpad\n%s\n--root\n%s' "$TEST_TMP" "$TEST_TMP/my root")" ]
 }
 
 @test "bash: the documented probe passes --root and its value as two arguments" {
@@ -647,7 +650,7 @@ probe_args_in() {
   # Fails if any "timed out" on stderr overrides a probe that answered (KI-43).
   fake_codex_ready
   printf '#!/bin/sh\necho ready\necho "request timed out, retrying" >&2\n' > "$BIN/agy"; chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *READY* ]]
 }
 
@@ -657,7 +660,7 @@ probe_args_in() {
   fake_codex_ready
   for msg in "print timeout: turn in progress" "[agy] print timeout after 2m0s with turn in progress; returning partial output" "probe timeout"; do
     printf '#!/bin/sh\necho ready\necho "%s" >&2\n' "$msg" > "$BIN/agy"; chmod +x "$BIN/agy"
-    run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+    run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
     [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *TIMEOUT* ]] || false
   done
 }
@@ -665,7 +668,7 @@ probe_args_in() {
 @test "a Codex probe without --root is refused" {
   # Fails if Codex is probed in the caller's folder (KI-64).
   fake_codex_ready; fake_agy_ready
-  run bash "$PREFLIGHT" --codex-model selected --gemini-model selected
+  run preflight --codex-model selected --gemini-model selected
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"--root"* ]]
 }
@@ -674,7 +677,7 @@ probe_args_in() {
   # Fails if a missing or file root reaches codex -C.
   fake_codex_ready; fake_agy_ready
   : > "$TEST_TMP/afile"
-  run bash "$PREFLIGHT" --codex-model selected --root "$TEST_TMP/afile"
+  run preflight --codex-model selected --root "$TEST_TMP/afile"
   [ "$status" -eq 1 ] || false
   [[ "$output" == *"not a directory"* ]]
 }
@@ -684,7 +687,7 @@ probe_args_in() {
   local s
   fake_agy_ready
   for s in low minimal none ultra; do
-    run bash "$PREFLIGHT" --gemini-model "gemini-4-neon-$s"
+    run preflight --gemini-model "gemini-4-neon-$s"
     [ "$status" -eq 1 ] || { echo "$s: $output"; false; }
     [[ "$output" == *"gemini-4-neon-$s"*"refused"* ]] || false
   done
@@ -693,7 +696,7 @@ probe_args_in() {
 @test "a Gemini-only probe needs no root" {
   # Control: requiring a root for Codex does not block a Gemini-only probe.
   fake_agy_ready
-  run bash "$PREFLIGHT" --gemini-model gemini-4-neon-high
+  run preflight --gemini-model gemini-4-neon-high
   [ "$status" -eq 0 ] || false
   [[ "$output" == *"gemini"*"READY"* ]]
 }
@@ -731,7 +734,7 @@ probe_args_in() {
   # Fails if a line that only announces the print timeout is taken for a cut-off.
   fake_codex_ready
   printf '#!/bin/sh\necho ready\necho "[agy] print timeout set to 120s" >&2\n' > "$BIN/agy"; chmod +x "$BIN/agy"
-  run bash "$PREFLIGHT" --root "$TEST_TMP" --codex-model selected --gemini-model selected
+  run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *READY* ]]
 }
 
@@ -808,8 +811,8 @@ probe_args_in() {
 @test "discovery that stops early leaves no rung file from an earlier run" {
   # Fails if a discovery that refuses (here: a ladder script missing) leaves the previous run's
   # rungs in place, for the loops to read as current.
-  er="$TEST_TMP/er-stale"; mkdir -p "$er" "$TEST_TMP/sp-stale"
-  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$er/"
+  er="$TEST_TMP/er-stale"; mkdir -p "$er"; mkdir -m 700 "$TEST_TMP/sp-stale"
+  cp "$BATS_TEST_DIRNAME/../discovery.sh" "$BATS_TEST_DIRNAME/../scratchpad.py" "$er/"
   printf 'codex old:max\ngemini old-max\n' > "$TEST_TMP/sp-stale/rungs"
   run bash "$er/discovery.sh" --scratchpad "$TEST_TMP/sp-stale"
   [ "$status" -eq 1 ] || false

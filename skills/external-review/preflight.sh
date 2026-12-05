@@ -2,8 +2,10 @@
 # preflight.sh — ask each reviewer one cheap question before committing a pass.
 #
 # Usage:
-#   preflight.sh [--codex-model SLUG[:EFFORT]]... [--gemini-model M]... --root DIR
-#                [--timeout SECONDS] [--authored-by codex|gemini]
+#   preflight.sh --scratchpad PAD [--codex-model SLUG[:EFFORT]]... [--gemini-model M]...
+#                [--root DIR] [--timeout SECONDS] [--authored-by codex|gemini]
+# The probes' answers go in a temporary folder inside PAD, the review scratchpad, which is
+# made private first (scratchpad.py, beside this script).
 # Codex pairs probe at the supplied effort; a bare slug defaults to high. Codex
 # probes run in DIR, the prepared review root, which is required whenever a
 # Codex model is given. Gemini ids for efforts the review never uses are refused.
@@ -34,6 +36,7 @@ set -uo pipefail
 CODEX_MODELS=(); ROOT_ARGS=()
 GEMINI_MODELS=()
 AUTHORED_BY=""
+PAD=""
 DEADLINE="${PREFLIGHT_TIMEOUT:-120}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,12 +49,14 @@ while [ $# -gt 0 ]; do
       esac
       shift 2 ;;
     --timeout) DEADLINE="${2:?timeout required}"; shift 2 ;;
+    --scratchpad) PAD="${2:?scratchpad required}"; shift 2 ;;
     --root)
       [ -d "${2:-}" ] || { echo "--root ${2:-} is not a directory — prepare the review root first"; exit 1; }
       ROOT_ARGS=(-C "$2"); shift 2 ;;
     *) echo "unknown argument: $1"; exit 1 ;;
   esac
 done
+[ -n "$PAD" ] || { echo "--scratchpad <the review scratchpad> is required"; exit 1; }
 if [ "${#CODEX_MODELS[@]}" -eq 0 ] && [ "${#GEMINI_MODELS[@]}" -eq 0 ]; then
   echo "supply discovered candidates with --codex-model / --gemini-model (repeatable)"
   exit 1
@@ -68,10 +73,12 @@ for m in ${GEMINI_MODELS[@]+"${GEMINI_MODELS[@]}"}; do
       echo "$m refused — the review never runs Gemini at that effort"; exit 1 ;;
   esac
 done
-RUNNER="$(cd -- "$(dirname -- "$0")" && pwd)/deadline.py"
+HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
+RUNNER="$HERE/deadline.py"
 
-TMP="$(mktemp -d)" || { echo "CANNOT CREATE TEMP DIR"; exit 1; }
-trap 'rm -rf "$TMP"' EXIT
+python3 -I -X utf8 "$HERE/scratchpad.py" ensure "$PAD" || exit 1
+TMP="$(mktemp -d "$PAD/preflight.XXXXXX")" || { echo "CANNOT CREATE TEMP DIR"; exit 1; }
+trap 'python3 -I -X utf8 "$HERE/scratchpad.py" remove "$TMP"' EXIT
 
 PROBE='Reply with the single word: ready'
 READY_COUNT=0

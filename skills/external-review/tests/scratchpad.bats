@@ -58,7 +58,7 @@ acl_entries() {
 
 @test "a scratchpad that is a link is refused" {
   # Fails if discovery follows a link and writes the rung file wherever it points.
-  mkdir -m 700 "$TEST_TMP/target"
+  mkdir "$TEST_TMP/target"   # Git Bash cannot apply -m on Windows
   if windows; then
     python3 -I -c 'import _winapi, sys; _winapi.CreateJunction(sys.argv[1], sys.argv[2])' \
       "$(cygpath -w "$TEST_TMP/target")" "$(cygpath -w "$PAD")"

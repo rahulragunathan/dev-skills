@@ -10,7 +10,8 @@ setup_capture_env() {
   export OUTSIDE="$TEST_TMP/outside"
   export REPO="$TEST_TMP/repo"
   export OUT="$TEST_TMP/out"
-  mkdir -p "$OUTSIDE" "$REPO" "$OUT"
+  mkdir -p "$OUTSIDE" "$REPO"
+  mkdir -m 700 "$OUT"   # capture.sh writes only into a private folder
   printf 'SECRET-CANARY\n' > "$OUTSIDE/secret.txt"
 
   local here; here="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"

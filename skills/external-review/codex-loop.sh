@@ -73,7 +73,7 @@ for m in $RUNGS; do
     CONFIRMED=""
     while read -r who model result; do
       if [ "$who" = codex ] && [ "$model" = "$slug:$effort" ]; then CONFIRMED="$result"; fi
-    done <<< "$(bash "$here/preflight.sh" --codex-model "$slug:$effort" --root "$ROOT" --timeout 120 2>&1 || true)"
+    done <<< "$(bash "$here/preflight.sh" --scratchpad "$DIR" --codex-model "$slug:$effort" --root "$ROOT" --timeout 120 2>&1 || true)"
     case "$CONFIRMED" in
       UNAVAILABLE*) echo unavailable > "$STATE"; echo "unavailable: $slug:$effort — trying the next rung"; continue ;;
     esac

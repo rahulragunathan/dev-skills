@@ -47,7 +47,7 @@ for m in $CODEX_RUNGS; do
 done
 for m in $GEMINI_RUNGS; do PROBE_ARGS+=(--gemini-model "$m"); done
 [ "${#PROBE_ARGS[@]}" -gt 0 ] || { echo "No discovered models to probe"; exit 1; }
-PROBE_ARGS+=(--timeout 120)
+PROBE_ARGS+=(--timeout 120 --scratchpad "$DIR")
 if [ -n "$CODEX_RUNGS" ]; then
   [ -n "$ROOT" ] || { echo "no --root — prepare the review root with codex-root.sh first"; exit 1; }
   PROBE_ARGS+=(--root "$ROOT")

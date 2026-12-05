@@ -10,7 +10,7 @@
 # file, so separate commands see the same ladders.
 #
 # Exit 0 when the file was written (even with an empty ladder: the reason line says which);
-# 1 when the scratchpad cannot be written; 64 on usage.
+# 1 when the scratchpad is not private or cannot be written; 64 on usage.
 
 set -uo pipefail
 
@@ -32,12 +32,14 @@ done
 [ -n "$DIR" ] || usage
 case "$EFFORT" in high|medium|xhigh|max) ;; *) usage ;; esac
 [ -n "$CACHE" ] || CACHE="${HOME:-}/.codex/models_cache.json"
+# The scratchpad holds review material: a new one is made private, and an existing one is
+# checked before anything in it is removed.
+[ -f "$here/scratchpad.py" ] || { echo "refused: scratchpad.py is not beside discovery.sh in $here"; exit 1; }
+python3 -I -X utf8 "$here/scratchpad.py" ensure "$DIR" || exit 1
 rm -f -- "$DIR/rungs" "$DIR/agy-models.err"   # a discovery that stops early must not leave an earlier run's files
 for f in codex-ladder.py gemini-ladder.py; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside discovery.sh in $here"; exit 1; }
 done
-# The scratchpad holds review material, so a new one is private.
-[ -d "$DIR" ] || mkdir -p -m 700 -- "$DIR" || { echo "refused: cannot create $DIR"; exit 1; }
 
 codex="$(python3 -I "$here/codex-ladder.py" "$CACHE" --effort "$EFFORT" $CODEX_STRONGEST 2>/dev/null)" || codex=""
 IFS=: read -r slug effort <<< "${codex%% *}"

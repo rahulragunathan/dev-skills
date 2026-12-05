@@ -56,7 +56,9 @@ READ_FAILED=0
 # True when physical directory $1 is at or below physical root $2.
 under_root() { case "$1/" in "$2"/*|"$2"/) return 0 ;; esac; return 1; }
 
-mkdir -p "$OUT" || { echo "CANNOT CREATE OUTPUT DIR"; exit 1; }
+# The bundle is what leaves this machine: its folder is private before anything is written.
+HERE="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || { echo "CANNOT RESOLVE SCRIPT DIR"; exit 1; }
+python3 -I -X utf8 "$HERE/scratchpad.py" ensure "$OUT" || { echo "OUTPUT DIR IS NOT PRIVATE: $OUT"; exit 1; }
 OUT_PHYS="$(cd -- "$OUT" && pwd -P)" || { echo "CANNOT RESOLVE OUTPUT DIR"; exit 1; }
 
 # The untracked sweep lists whatever is untracked. A bundle written inside the
