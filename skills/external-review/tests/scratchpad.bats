@@ -71,6 +71,18 @@ acl_entries() {
   [ ! -e "$TEST_TMP/target/rungs" ] || false
 }
 
+@test "on Windows, an existing folder open only to this account, SYSTEM and Administrators is accepted" {
+  # Fails if the check demands a single entry and refuses an ordinary private folder under
+  # %TEMP%, which always grants SYSTEM and Administrators too.
+  windows || skip "Windows access lists"
+  mkdir "$PAD"
+  me="$(whoami //user //fo csv //nh | cut -d, -f2 | tr -d '"\r')"
+  MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$PAD")" /inheritance:r /grant:r "*$me:(OI)(CI)F" \
+    '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' >/dev/null
+  run discover "$PAD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
 @test "on Windows, a second principal's entry on the scratchpad makes it refused" {
   # Fails if discovery accepts a pad another account can read.
   windows || skip "Windows access lists"
@@ -105,6 +117,8 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
   [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
   [[ "$stderr" == "note: could not remove "* ]] || { echo "$stderr"; false; }
   [ ! -e "$TEST_TMP/held/sub/body.txt" ] || false
+  # The child sleeps 5 s; teardown can remove the folder once it lets go.
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do rmdir "$TEST_TMP/held" 2>/dev/null && break; sleep 0.5; done
 }
 
 @test "removing a scratch folder that nothing holds leaves no note" {
@@ -137,7 +151,6 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
   # Fails if preflight makes its temporary folder in the system temp folder: with that folder
   # unwritable it cannot probe at all.
   printf '#!/usr/bin/env bash\nprintf "ready\\n"\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
-  mkdir -m 700 "$PAD"
   TMPDIR="$TEST_TMP/no-such-temp" run bash "$ER/preflight.sh" --scratchpad "$PAD" --gemini-model selected
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }

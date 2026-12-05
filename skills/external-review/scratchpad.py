@@ -6,28 +6,39 @@
 
 ensure creates DIR readable by this account alone, or checks that an existing DIR is: on POSIX a
 real folder this account owns with no group or other access; on Windows a real folder (not a
-junction or other reparse point) whose access list holds one entry, this account's, with nothing
-inherited. Exit 0 when DIR is private; 1 with a "refused:" line when it is not or cannot be made
-so; 64 on usage.
+junction or other reparse point) owned by this account, SYSTEM or Administrators, whose access
+list grants nobody else. SYSTEM and Administrators can read any file whatever the list says, so
+an ordinary private folder under %TEMP% passes; a new DIR gets one entry, this account's. Exit 0
+when DIR is private; 1 with a "refused:" line when it is not or cannot be made so; 64 on usage.
 
 remove deletes DIR. It is a backstop: deadline.py ends a reviewer's whole process tree, but a
 folder some other process still holds is left with a note on stderr after three tries, never an
 error. The caller's result is already in, and failing here would report a review that ran as one
 that did not. Windows lets the files inside go, so what stays is the empty folder. Exit 0.
 
-The scratchpad holds the material sent to the reviewers and their answers. On Windows `mkdir -m`
-is ignored and a new folder inherits its parent's entries, so the lock is set here with icacls.
+The scratchpad holds the material sent to the reviewers and their answers. On Windows Git Bash
+cannot apply `mkdir -m`, and a new folder inherits its parent's entries, so the lock is set here
+with icacls. The check reads the access list as SDDL (`icacls /save`), which names every
+principal by SID in any display language.
 """
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 WINDOWS = os.name == "nt"
+# Principals that may hold access to a private folder besides this account, as SDDL writes them:
+# SYSTEM, Administrators, OWNER RIGHTS and CREATOR OWNER (which stands for whoever creates a
+# file inside). SYSTEM and Administrators can read any file whatever its list says.
+WELL_KNOWN = {"SY", "S-1-5-18", "BA", "S-1-5-32-544", "OW", "S-1-3-4", "CO", "S-1-3-0"}
+# One ACE: (type;flags;rights;object;inherited object;trustee[;condition]).
+ACE = re.compile(r"\(([^;()]*);[^;()]*;[^;()]*;[^;()]*;[^;()]*;([^;()]*)[^()]*\)")
 
 
 def utf8_stdio() -> None:
@@ -59,41 +70,45 @@ def windows_run(*argv: str) -> str:
     return out
 
 
-def windows_account() -> tuple[str, str]:
-    """This account's name and SID, from whoami."""
+def windows_sid() -> str:
+    """This account's SID, from whoami."""
     line = windows_run(system_program("whoami.exe"), "/user", "/fo", "csv", "/nh").strip()
     fields = [f.strip('"') for f in line.split('","')]
     if len(fields) != 2 or not fields[1].startswith("S-"):
         raise Refused(f"cannot read this account's SID from whoami: {line!r}")
-    return fields[0], fields[1]
+    return fields[1]
 
 
-def windows_entries(path: str) -> list[str]:
-    """The access entries icacls lists for path, as "name:(flags)" strings."""
-    out = windows_run(system_program("icacls.exe"), path)
-    lines = out.split("\n")
-    if not lines[0].startswith(path):
+def windows_sddl(path: str) -> str:
+    """path's security descriptor as SDDL, from icacls /save (UTF-16: the name, then the SDDL)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        saved = os.path.join(tmp, "acl.txt")
+        windows_run(system_program("icacls.exe"), path, "/save", saved)
+        with open(saved, encoding="utf-16") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    if len(lines) < 2:
         raise Refused(f"cannot read the access list of {path}")
-    first = lines[0][len(path):].strip()
-    entries = [first] if first else []
-    for line in lines[1:]:
-        if not line.strip():
-            break   # a blank line ends the list; the summary line follows it
-        entries.append(line.strip())
-    return entries
+    return lines[1]
 
 
-def check_windows(path: str, account: tuple[str, str] | None = None) -> None:
+def check_windows(path: str, sid: str | None = None) -> None:
     attributes = os.lstat(path).st_file_attributes
     if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise Refused(f"{path} is a junction or link")
     if not attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
         raise Refused(f"{path} is not a folder")
-    name, _ = account or windows_account()
-    entries = windows_entries(path)
-    owner = name.lower() + ":"
-    if len(entries) != 1 or not entries[0].lower().startswith(owner) or "(I)" in entries[0]:
-        raise Refused(f"{path} is open to more than this account: " + "; ".join(entries))
+    allowed = WELL_KNOWN | {sid or windows_sid()}
+    sddl = windows_sddl(path)
+    owner = re.search(r"O:([^:()]+?)(?=[GDS]:|$)", sddl)
+    if owner and owner.group(1) not in allowed - {"CO", "S-1-3-0", "OW", "S-1-3-4"}:
+        raise Refused(f"{path} is owned by another account ({owner.group(1)})")
+    dacl = re.search(r"D:([^()]*)((?:\([^()]*\))*)", sddl)
+    if not dacl:
+        raise Refused(f"{path} has no access list, which grants everyone access")
+    others = sorted({trustee for kind, trustee in ACE.findall(dacl.group(2))
+                     if kind.startswith(("A", "OA", "XA", "ZA")) and trustee not in allowed})
+    if others:
+        raise Refused(f"{path} is open to more than this account: " + ", ".join(others))
 
 
 def check_posix(path: str) -> None:
@@ -110,19 +125,21 @@ def check_posix(path: str) -> None:
 
 def ensure(path: str) -> None:
     path = os.path.abspath(path)
-    account = windows_account() if WINDOWS else None
+    sid = windows_sid() if WINDOWS else None
     if not os.path.lexists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
-            os.mkdir(path, 0o700)
+            # On Windows no mode: Python 3.13 turns 0o700 into explicit entries for SYSTEM and
+            # Administrators, which icacls below would keep. Inherited ones it removes.
+            os.mkdir(path) if sid else os.mkdir(path, 0o700)
         except FileExistsError:
             pass   # made by someone else in between: checked below like any existing folder
         else:
-            if account:
+            if sid:
                 windows_run(system_program("icacls.exe"), path, "/inheritance:r",
-                            "/grant:r", f"*{account[1]}:(OI)(CI)F")
-    if account:
-        check_windows(path, account)
+                            "/grant:r", f"*{sid}:(OI)(CI)F")
+    if sid:
+        check_windows(path, sid)
     else:
         check_posix(path)
 
