@@ -8,7 +8,8 @@ ensure creates DIR readable by this account alone, or checks that an existing DI
 real folder this account owns with no group or other access; on Windows a real folder (not a
 junction or other reparse point) owned by this account, SYSTEM or Administrators, whose access
 list grants nobody else. SYSTEM and Administrators can read any file whatever the list says, so
-an ordinary private folder under %TEMP% passes; a new DIR gets one entry, this account's. Exit 0
+an ordinary private folder under %TEMP% passes. A new DIR loses its inherited entries and gets
+this account's; Python may also give it explicit SYSTEM and Administrators entries. Exit 0
 when DIR is private; 1 with a "refused:" line when it is not or cannot be made so; 64 on usage.
 
 remove deletes DIR. It is a backstop: deadline.py ends a reviewer's whole process tree, but a

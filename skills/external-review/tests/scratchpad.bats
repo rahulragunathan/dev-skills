@@ -33,16 +33,28 @@ acl_entries() {
     | sed -e "s|^$(cygpath -w "$1" | sed 's/[\\.]/\\&/g')||" -e 's/^ *//'
 }
 
+# The entries are this account's, and otherwise only SYSTEM's and Administrators', which can
+# read any file whatever its list says (English names, as on the CI runner).
+private_entries() {
+  local me line found=""
+  me="$(win_whoami | cut -d, -f1 | tr -d '"' | tr 'A-Z' 'a-z')"
+  while IFS= read -r line; do
+    case "$(printf '%s' "$line" | tr 'A-Z' 'a-z')" in
+      "$me":*) found=1 ;;
+      'nt authority\system:'*|'builtin\administrators:'*) ;;
+      *) echo "another principal: $line"; return 1 ;;
+    esac
+  done <<< "$1"
+  [ -n "$found" ] || { echo "no entry for $me in: $1"; return 1; }
+}
+
 @test "a new scratchpad is private" {
   # Fails if discovery creates the pad with the parent's access: on Windows, mkdir -m is ignored
   # and the pad inherits the temp folder's entries.
   run discover "$PAD"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   if windows; then
-    entries="$(acl_entries "$PAD")"
-    [ "$(printf '%s\n' "$entries" | grep -c .)" -eq 1 ] || { echo "$entries"; false; }
-    me="$(win_whoami | cut -d, -f1 | tr -d '"')"
-    [[ "$(printf '%s' "$entries" | tr 'A-Z' 'a-z')" == "$(printf '%s' "$me" | tr 'A-Z' 'a-z')":* ]] || { echo "$entries / $me"; false; }
+    private_entries "$(acl_entries "$PAD")" || false
   else
     [ "$(stat -c %a "$PAD" 2>/dev/null || stat -f %Lp "$PAD")" = 700 ] || false
   fi
@@ -97,14 +109,13 @@ acl_entries() {
   [[ "$output" == *"refused"* ]] || false
 }
 
-@test "on Windows, a file created in the scratchpad gets only the owner's entry" {
-  # Fails if the pad's single entry does not reach what is written inside it.
+@test "on Windows, a file created in the scratchpad gets only the pad's private entries" {
+  # Fails if what is written inside the pad keeps entries from the temp folder above it.
   windows || skip "Windows access lists"
   run discover "$PAD"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   printf 'x\n' > "$PAD/inside.txt"
-  entries="$(acl_entries "$PAD/inside.txt")"
-  [ "$(printf '%s\n' "$entries" | grep -c .)" -eq 1 ] || { echo "$entries"; false; }
+  private_entries "$(acl_entries "$PAD/inside.txt")" || false
 }
 
 @test "on Windows, a folder a detached child still holds is left with a note" {
@@ -154,7 +165,11 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
   # Fails if preflight makes its temporary folder in the system temp folder: with that folder
   # unwritable it cannot probe at all.
   printf '#!/usr/bin/env bash\nprintf "ready\\n"\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
-  TMPDIR="$TEST_TMP/no-such-temp" run bash "$ER/preflight.sh" --scratchpad "$PAD" --gemini-model selected
+  # deadline.py runs native programs only: a launcher that runs the script above.
+  python3 -I -X utf8 "$ER/tests/helpers/native-fakes.py" "$TEST_TMP/native" agy >/dev/null
+  if windows; then FAKE_BASH="$(cygpath -w "$(command -v bash)")"; export FAKE_BASH; fi
+  FAKE_BIN="$TEST_TMP/bin" PATH="$TEST_TMP/native/bin:$PATH" TMPDIR="$TEST_TMP/no-such-temp" \
+    run bash "$ER/preflight.sh" --scratchpad "$PAD" --gemini-model selected
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }
   [ -z "$(ls -A "$PAD")" ] || { ls -A "$PAD"; false; }
