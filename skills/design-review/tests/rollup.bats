@@ -34,9 +34,9 @@ teardown() { rm -rf "$T"; }
   [ "$status" -eq 0 ]
   python3 - "$T/README.md" <<'PY'
 import pathlib,sys
-p=pathlib.Path(sys.argv[1]); s=p.read_text(); assert '| D1 |' in s
+p=pathlib.Path(sys.argv[1]); s=p.read_text(encoding='utf-8'); assert '| D1 |' in s
 before,block=s.split('<!-- BEGIN GENERATED ROLLUP -->',1)
-p.write_text(before+'<!-- BEGIN GENERATED ROLLUP -->'+block.replace('| D1 |','| DRIFT |',1))
+p.write_bytes((before+'<!-- BEGIN GENERATED ROLLUP -->'+block.replace('| D1 |','| DRIFT |',1)).encode('utf-8'))
 PY
   cp "$T/README.md" "$T/before"
   run python3 "$R" --tests "$T" --check "$T/README.md"
@@ -50,7 +50,7 @@ PY
   python3 - "$T" <<'PY'
 import pathlib,sys
 for p in pathlib.Path(sys.argv[1]).glob('s0*.md'):
-    p.write_text(''.join('  '+l if l.startswith('|') else l for l in p.read_text().splitlines(True)))
+    p.write_bytes(''.join('  '+l if l.startswith('|') else l for l in p.read_text(encoding='utf-8').splitlines(True)).encode('utf-8'))
 PY
   run python3 "$R" --tests "$T"
   [ "$status" -eq 0 ]
@@ -60,7 +60,7 @@ PY
 @test "QC T4-2 T4-3: evidence prose uses historical framing and reconciles the declared count" {
   run python3 - "$BATS_TEST_DIRNAME" <<'PY'
 import pathlib,re,sys
-root=pathlib.Path(sys.argv[1]); readme=(root/'README.md').read_text(); changelog=(root.parents[2]/'CHANGELOG.md').read_text()
+root=pathlib.Path(sys.argv[1]); readme=(root/'README.md').read_text(encoding='utf-8'); changelog=(root.parents[2]/'CHANGELOG.md').read_text(encoding='utf-8')
 assert 'is the current and only complete batch' not in changelog, 'round 4 presented as current'
 assert 'Seven of fifteen units need their rule' not in changelog, 'historical grade presented as current'
 count=int(re.search(r'partial batch: (\d+) of 42 declared answers',readme)[1])

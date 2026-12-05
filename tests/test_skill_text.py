@@ -976,7 +976,12 @@ class SkillDirTest(unittest.TestCase):
             copy = pathlib.Path(tmp) / "plugin copy"
             shutil.copytree(ROOT / "skills", copy / "skills", ignore=shutil.ignore_patterns("tests"))
             env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_ROOT", "SKILL_DIR")}
-            env["PATH"] = "/usr/bin:/bin"   # no agy: discovery reports it and still writes the file
+            # No agy: discovery reports it and still writes the file. Windows keeps python3's own
+            # folder, which is not under Git Bash's /usr/bin.
+            env["PATH"] = "/usr/bin:/bin"
+            if os.name == "nt":
+                env["PATH"] = os.pathsep.join([str(pathlib.Path(BASH).parent),
+                                               str(pathlib.Path(shutil.which("python3")).parent)])
             failures = []
             documented = {(skill.parent / m.group(1)).resolve().relative_to(ROOT / "skills")
                           for skill in SKILLS for m in self.INVOCATION.finditer(skill.read_text())}
@@ -984,15 +989,12 @@ class SkillDirTest(unittest.TestCase):
                 r = subprocess.run([BASH, str(script), "--help"], env=env, capture_output=True, text=True)
                 if r.returncode != 0:
                     failures.append(f"{script.parent.name}/{script.name} --help: exit {r.returncode} {r.stderr[-200:]}")
-            # external-review does not run on Windows yet: discovery.sh cannot create a private
-            # scratchpad there (mkdir -m 700 on NTFS). Its Windows work (ENH-49) removes this.
-            if os.name != "nt":
-                pad = pathlib.Path(tmp) / "review pad"
-                r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
-                                    "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
-                                   env=env, capture_output=True, text=True, encoding="utf-8")
-                if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
-                    failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
+            pad = pathlib.Path(tmp) / "review pad"
+            r = subprocess.run([BASH, str(copy / "skills/external-review/discovery.sh"), "--scratchpad", str(pad),
+                                "--codex-cache", str(pathlib.Path(tmp) / "no cache.json")],
+                               env=env, capture_output=True, text=True, encoding="utf-8")
+            if r.returncode != 0 or "refused" in r.stdout or not (pad / "rungs").is_file():
+                failures.append(f"discovery.sh: exit {r.returncode} {r.stdout[-300:]}")
             self.assertEqual(failures, [])
 
 
@@ -1012,6 +1014,20 @@ class Utf8StdioTest(unittest.TestCase):
                     "skills/project-docs/name_check.py", "skills/project-docs/roadmap.py"}
         self.assertTrue(expected <= set(bodies), sorted(expected - set(bodies)))
         self.assertEqual(len(set(bodies.values())), 1, sorted(bodies))
+
+    def test_every_external_review_helper_sets_its_streams_up(self):
+        # Fails if an external-review helper neither defines nor calls utf8_stdio(): on Windows
+        # its output would then be cp1252 with CRLF line endings, which the bash caller misreads.
+        import ast
+        missing = []
+        for module in sorted(ROOT.glob("skills/external-review/*.py")):
+            tree = ast.parse(module.read_text(encoding="utf-8"))
+            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Name) and node.func.id == "utf8_stdio"]
+            defined = any(isinstance(node, ast.FunctionDef) and node.name == "utf8_stdio" for node in tree.body)
+            if not (defined and calls):
+                missing.append(module.name)
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":

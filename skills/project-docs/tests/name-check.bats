@@ -749,3 +749,41 @@ PY
   [[ "$output" == *$'missing path skills/gone\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
   [[ "$output" != *$'skills/caf\xe2\x80\x9d.py'* ]] || { echo "$output"; false; }
 }
+
+# symlinked <link> <target>: a folder symlink made by Python, which on Windows makes a real one
+# where the account may (ln -s copies); skips where it may not.
+symlinked() {
+  python3 -c 'import os, sys; os.symlink(sys.argv[2], sys.argv[1], target_is_directory=True)' "$1" "$2" \
+    || skip "this account cannot make a symlink"
+}
+
+@test "a Windows path through a folder symlink is seen part by part" {
+  # Fails if a path written with backslashes is split on / only, so the folder symlink it passes
+  # through is never looked at (KI-171). Runs on every OS: WINDOWS is set in the module.
+  mkdir -p "$REPO/real"
+  symlinked "$REPO/link" real
+  run python3 - "$NC" "$REPO" <<'PY'
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('name_check', sys.argv[1])
+m = importlib.util.module_from_spec(spec); sys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent)); spec.loader.exec_module(m)
+m.WINDOWS = True
+print(m.Repo(pathlib.Path(sys.argv[2])).through_symlink("link\\x.md"))
+PY
+  [ "$output" = True ] || { echo "$output"; false; }
+}
+
+@test "on POSIX a backslash is part of a file name, not a separator" {
+  skip_on_windows "a Windows file name cannot hold a backslash"
+  # Fails if backslashes are split everywhere: the regular file `link\x.md` beside a symlink
+  # named link would read as a path through that symlink.
+  mkdir -p "$REPO/real"
+  symlinked "$REPO/link" real
+  printf 'x\n' > "$REPO/link\\x.md"
+  run python3 - "$NC" "$REPO" <<'PY'
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('name_check', sys.argv[1])
+m = importlib.util.module_from_spec(spec); sys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent)); spec.loader.exec_module(m)
+print(m.Repo(pathlib.Path(sys.argv[2])).through_symlink("link\\x.md"))
+PY
+  [ "$output" = False ] || { echo "$output"; false; }
+}

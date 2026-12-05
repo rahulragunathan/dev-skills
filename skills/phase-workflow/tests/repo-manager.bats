@@ -906,3 +906,15 @@ evaluation() { printf '{"status":"%s","configuration":{"isEnabled":%s,"isBlockin
   [ "$status" -ne 0 ] || false
   [[ "$output" == *"no az.exe or az.cmd on an absolute PATH entry (Git Bash scripts without an extension are not used)"* ]] || { echo "$output"; false; }
 }
+
+@test "a .cmd under a folder holding & and ^ runs through cmd.exe" {
+  # Fails if the program path is refused for & or ^, or cmd.exe misreads them: inside the
+  # quotes the path is given, both are plain characters (KI-171).
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "cmd.exe runs only on Windows" ;; esac
+  dir="$TEST_TMP/R&D ^bin"; mkdir -p "$dir"
+  printf '#!/bin/bash\necho "{\\"state\\":\\"OPEN\\"}"\n' > "$dir/gh"; chmod +x "$dir/gh"; win_shim "$dir/gh"
+  py="$(command -v python3)"
+  PATH="$dir:$(dirname "$py")" run "$py" -I -X utf8 "$RM_PY" pr-view --host github --repo owner/name --pr 7 --fields state
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = OPEN ]
+}

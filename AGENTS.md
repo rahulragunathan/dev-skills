@@ -40,6 +40,12 @@ bash tests/smoke-matrix.sh agy --with-review
 Each run starts a model session and removes its test install at the end. Record each result in
 the PR's review record; a failure blocks the PR like a failing test.
 
+Headless Antigravity needs allow-rules for the steps' writes and commands, and its auto mode
+writes new files in the workspace and the temp folders unless a rule denies them. So the `agy`
+run passes its session a `--settings` file that allows writes under the fixture's `smoke/` folder
+and the commands the steps run, and denies a folder beside the fixture. The session is asked to
+write there once, and the run fails if it did.
+
 ## Roadmap hygiene
 
 The roadmap rules and templates are in `project-docs`; `phase-workflow` keeps the KI/ENH/UNK

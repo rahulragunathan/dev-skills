@@ -129,10 +129,16 @@ teardown() { teardown_capture_env; }
   # or if the guard is the block's last command and returns its own status.
   printf 'unreadable\n' > locked.txt
   git add -A && git commit -qm locked
-  chmod 000 locked.txt
+  make_unreadable locked.txt
+  if cat locked.txt >/dev/null 2>&1; then
+    make_readable locked.txt
+    # Git Bash opens files with backup intent, so an elevated administrator (the Windows CI
+    # runner) reads past a deny entry, as root reads past chmod 000.
+    skip "this account reads past a deny entry; no file can be made unreadable to it"
+  fi
 
   run bash "$CAPTURE" repo "$OUT"
-  chmod 644 locked.txt
+  make_readable locked.txt
   [ "$status" -eq 1 ]
   [[ "$output" == *"do not send this bundle"* ]]
 }
@@ -484,4 +490,100 @@ SH
     refute_canary
     withheld_for "$name" "credential"
   done
+}
+
+# --- KI-152 ----------------------------------------------------------------
+
+@test "phase: a HEAD moved between capture's steps changes nothing in the bundle" {
+  # Fails if phase mode resolves base...HEAD at each step, so the manifest comes from one commit
+  # and the patch from another (here HEAD moves after the first listing).
+  git branch base
+  printf 'change\n' >> kept.txt && git commit -qam change
+  local blob tree late
+  blob="$(printf 'LATE-CONTENT\n' | git hash-object -w --stdin)"
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git read-tree HEAD
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git update-index --add --cacheinfo "100644,$blob,late.txt"
+  tree="$(GIT_INDEX_FILE="$TEST_TMP/late.idx" git write-tree)"
+  late="$(git commit-tree "$tree" -p HEAD -m late)"
+  mkdir -p "$TEST_TMP/gitwrap"
+  cat > "$TEST_TMP/gitwrap/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" --others "*) [ -e "$TEST_TMP/moved" ] || { "$(command -v git)" update-ref HEAD $late; : > "$TEST_TMP/moved"; } ;; esac
+exec "$(command -v git)" "\$@"
+SH
+  chmod +x "$TEST_TMP/gitwrap/git"
+  PATH="$TEST_TMP/gitwrap:$PATH" run bash "$CAPTURE" phase "$OUT" base
+  [ -e "$TEST_TMP/moved" ] || { echo "HEAD never moved"; false; }
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! grep -q 'LATE-CONTENT' "$OUT/bundle.txt" || false
+  grep -q '^+change' "$OUT/bundle.txt" || false
+}
+
+@test "repo: a name ending in a newline is withheld and its neighbour's bytes stay out" {
+  # Fails if command substitution strips the newline, so capture reads the file named without it
+  # and sends that neighbour's bytes under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  printf 'NEIGHBOUR-BYTES\n' > near.txt
+  printf 'own bytes\n' > "near.txt
+"
+  printf 'cr\n' > "$(printf 'carriage\rreturn.txt')"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
+  # Both records: the newline inside the first name splits it across lines, so count reasons.
+  [ "$(tr '\0' '\n' < "$OUT/withheld.txt" | grep -c 'holds a newline')" -eq 2 ] \
+    || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
+@test "phase: a text change hidden by -diff is withheld, not counted as reviewed" {
+  # Fails if a file whose diff attribute is unset reaches the bundle as "Binary files differ"
+  # and is counted as captured, though the reviewers never saw the change.
+  git branch base
+  printf 'hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > hidden.txt
+  git add -A && git commit -qm hidden
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+  ! grep -q 'Binary files' "$OUT/bundle.txt" || { cat "$OUT/bundle.txt"; false; }
+}
+
+@test "phase: a -diff file is withheld when capture runs from a subfolder" {
+  # Fails if git check-attr reads the repo-root path relative to the working folder, so the
+  # attribute reads unspecified and the hidden change is counted as reviewed.
+  git branch base
+  mkdir -p docs src
+  printf 'src/hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > src/hidden.txt
+  printf 'doc\n' > docs/readme.txt
+  git add -A && git commit -qm hidden
+  cd docs
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "src/hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
+@test "a link planted where an output file goes is refused, and its target is untouched" {
+  # Fails if capture writes its bundle through whatever already sits at the artifact's path.
+  printf 'VICTIM\n' > "$TEST_TMP/victim.txt"
+  ln -s "$TEST_TMP/victim.txt" "$OUT/bundle.txt"
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/victim.txt")" = VICTIM ] || false
+}
+
+@test "repo: a folder whose name ends in a newline keeps its neighbour's bytes out" {
+  # Fails if only a trailing newline on the whole path is refused: dirname then strips the one
+  # ending the folder's name, and capture reads the neighbour folder's file under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  mkdir -p near "near
+"
+  printf 'NEIGHBOUR-BYTES\n' > near/f.txt
+  printf 'own bytes\n' > "near
+/f.txt"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
 }

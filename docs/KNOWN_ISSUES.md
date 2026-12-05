@@ -137,45 +137,6 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
-<a id="ki-174"></a>
-
-## KI-174 — The Antigravity smoke run cannot write its results
-
-**Severity:** High
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [smoke-matrix.sh](../tests/smoke-matrix.sh) — `agy) agy -p "$PROMPT"`
-
-### What Happens
-
-Since agy 1.5.20, headless mode auto-denies `write_file` unless `permissions.allow` in agy's
-`settings.json` holds a rule for it. `smoke-matrix.sh agy` passes no permission, so the
-session writes none of its `smoke/*.rc` files and every check after the session's exit fails.
-The plugin's steps are never reached, so the run says nothing about the branch.
-
-### Steps To Reproduce
-
-1. With agy 1.5.20 and no `permissions` in its `settings.json`, run
-   `bash tests/smoke-matrix.sh agy --with-review`.
-2. `session.log` reads "a tool required the "write_file" permission that headless mode cannot
-   prompt for, so it was auto-denied".
-3. Every check but the session's exit fails with "none written"; it should run the steps.
-
-### Example Scenario
-
-The 2.7.0 phase could not run its Antigravity smoke and landed with it recorded as a gap.
-
-### Notes For A Fix
-
-Grant the session write access to the fixture only, through an allow-rule scoped to the
-fixture folder if agy accepts one per run, rather than `--dangerously-skip-permissions`, which
-approves every tool; say in AGENTS.md what agy needs.
-
-**Source:** smoke matrix — Azure DevOps support 2026-12-01.
-
----
-
 <a id="ki-151"></a>
 
 ## KI-151 — The design-review evidence and grading harness
@@ -228,46 +189,49 @@ not member by member.
 
 ---
 
-<a id="ki-152"></a>
+<a id="ki-175"></a>
 
-## KI-152 — Edge cases in capture.sh and codex-root.sh
+## KI-175 — Codex reviews with the user's configuration and the repository's credentials
 
 **Severity:** High
-**Likelihood:** Rare
-**Path:** Unusual Input
+**Likelihood:** Likely
+**Path:** Happy Path
 **Area:** Code
-**Where:** [capture.sh](../skills/external-review/capture.sh) — `is_binary() {`
+**Where:** [codex-loop.sh](../skills/external-review/codex-loop.sh) — `-C "$(native "$ROOT")"`
 
 ### What Happens
 
-A grouped entry: building what the reviewers see.
+The two reviewers do not get the same isolation:
 
-- Capture and export trust pre-existing scratch paths, and phase capture can validate one tree
-  and send a patch from another. Source: gpt-6.2-sol:high (sol-3, sol-4),
-  gemini-4-neon-high (neon-c5-12).
-- A filename ending in a newline, an unreadable file, or a changed text file shown only as a
-  binary placeholder can be counted as reviewed. Source: gpt-6.2-sol:high (sol-5, sol-6,
-  sol-7), gemini-4-neon-high (neon-c5-2, neon-c5-15).
-- A mistyped `--exclude` is ignored silently, `.GIT` passes the case-sensitive check, and
-  `status.showUntrackedFiles=no` hides a dirty tree. Source: gemini-4-neon-high (neon-c5-4,
-  neon-c5-6, neon-c5-11, neon-c5-14), with the bundles' default permissions (neon-c5-19).
+- `codex exec` loads the user's `~/.codex` configuration, so the MCP servers it names start
+  inside the review, and it reads the exported repository's own `AGENTS.md` as instructions,
+  though that file is part of the material under review.
+- `capture.sh` withholds credential-shaped files from the Gemini bundle, but the Codex export
+  carries every tracked file not passed to `--exclude`, so Codex is kept from a committed
+  `.env` only by the rubric's do-not-read instruction.
+
+This holds on every OS; it was found during the Windows plan review and left out of that
+phase's scope.
 
 ### Steps To Reproduce
 
-1. In a fixture repository, make one tracked file unreadable and run `capture.sh phase`.
-2. `is_binary()` reports it as text, since perl's `-B` is false for a file it cannot read, so
-   the binary check never refuses it (predicted from the code, not run).
+1. Commit a file named `.env` holding `TOKEN=canary` to a test repository, and add an MCP
+   server to `~/.codex/config.toml`.
+2. Run a `repo` review there.
+3. The Codex export holds `.env`, and the Codex session lists the MCP server; neither should
+   reach the reviewer.
 
 ### Example Scenario
 
-A review pass reports full coverage on a file the reviewers never received.
+A repository with a committed secret, or an `AGENTS.md` written to steer an agent, is reviewed
+by a session that can read the one and obeys the other.
 
 ### Notes For A Fix
 
-Treat any read error as a refusal, check every `--exclude` matches something, and make scratch
-paths with `mktemp`.
+Run Codex with an isolated configuration (no MCP servers, no project instruction files) and
+leave credential-shaped files out of the export with the same screen `capture.sh` applies.
 
-**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+**Source:** gpt-6.2-sol:high — plan review, external-review on Windows 2026-12-01 (F-05).
 
 ---
 
@@ -463,6 +427,9 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The Claude Code snapshot is writable, so a session can change a helper and pass with the
   edited copy; a failed cleanup of the work folder is not reported. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (review of the snapshot change).
+- The agy canary counts as refused when the file is absent, though a session that skipped the
+  write leaves it absent too; `same_rc` reads a result file `check_rc` already refused.
+  Source: gpt-6.2-sol:high (sol-16, sol-17).
 
 ### Steps To Reproduce
 
@@ -534,23 +501,15 @@ fixture through `insteadOf`, so they need another way to reach the bare reposito
 
 ### What Happens
 
-Windows cases the 2.7.0 work left open:
+Windows cases still open:
 
 - A Ctrl+C between a file change and its recording leaves `roadmap.py` unable to roll it back,
   since Windows has no signal mask (`signals_held`).
 - An NTFS junction is not a symlink to `Path.is_symlink()`, so `name_check.py` and
   `roadmap.py` can read or write through one.
-- `roadmap.py` checks a resolved citation path written with backslashes against a credential
-  pattern that splits on `/`.
-- `name_check.py`'s `through_symlink` splits a path on `/` only.
 - On Windows, `os.mkdir(path, 0o700)` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
   ignores its mode, so `repo_manager.py`'s request folder inherits the temporary folder's
   ACL; later versions restrict it.
-- `find_program()` accepts a PATH entry rooted on the current drive (`\tools`) as absolute
-  on Python 3.9 to 3.12, skips a quoted entry (`"C:\Program Files\GitHub CLI"`, which
-  `shutil.which()` does not read either), and refuses a `.cmd` under a folder holding `&` or
-  `^`, which cmd.exe reads correctly inside quotes. No test makes a planted program compete
-  with the configured one.
 - `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
   page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
   whose name holds a backslash or drive letter.
@@ -569,10 +528,8 @@ Windows server, gets less protection there than on macOS or Linux.
 ### Notes For A Fix
 
 Treat name-surrogate reparse points as links, defer a Windows interrupt until the change is
-recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 adds that for
-the review scratchpad), and refuse undecodable `az` output instead of replacing it. In
-`find_program()`, require a drive or UNC root, strip quotes from PATH entries, narrow the
-`.cmd` refusal to `%` and `!`, and test with competing programs that print different output.
+recorded, lock request files with `icacls` as `scratchpad.py` does for the review scratchpad,
+and refuse undecodable `az` output instead of replacing it.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
 
@@ -635,6 +592,135 @@ validate every policy row and the reply envelope; read `manualQueueOnly`; publis
 record in a new closed thread; check the organisation name against Azure's rules.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review pass 3, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-176"></a>
+
+## KI-176 — Edge cases in external-review's export, capture and review loops
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [codex_root_export.py](../skills/external-review/codex_root_export.py) — `return "is a Windows device name"` · [capture.sh](../skills/external-review/capture.sh) — `perl -e 'exit(-B $ARGV[0] ? 0 : 1)'`
+
+### What Happens
+
+- The Codex export refuses the whole repository when any tracked name could not be stored on
+  Windows (`aux.c`, `nul.txt`, a `:` or `?` in a name), on macOS and Linux too, where the name
+  is legal and the export ran before 2.8.0.
+- `codex-root.sh --remove <dir>` removes any folder it is given; it does not check that the
+  folder is an export, so a wrong placeholder can remove the whole scratchpad.
+- `capture.sh` withholds an empty file as binary, because Perl's `-B` is true for an empty
+  file. It fails closed: the file is counted as withheld, never sent.
+- `capture.sh` accepts a file whose named diff driver is set `binary`, which still reaches the
+  bundle as `Binary files differ`, and reads a failed `git check-attr` as no attribute.
+  Source: gpt-6.2-sol:high (sol-7), gemini-4-neon-high (neon-c1-12).
+- The export compares names by case only, so two Unicode normalizations of one name collide on
+  APFS; it does not check the blob size `git cat-file` declares or git's exit status, so an
+  interrupted read can leave a short file. Source: gpt-6.2-sol:high (sol-9, sol-10),
+  gemini-4-neon-high (neon-c1-9).
+- `codex-root.sh` calls `cygpath -u` for a destination shaped like `a:/out` without checking it
+  exists, which fails on POSIX. Source: gemini-4-neon-high (neon-c1-14).
+- The loops' output check accepts a numbered line anywhere in the answer, a fenced example
+  included; a Gemini run that exits 0 with no stream is recorded failed, not cut off, when
+  stderr says it timed out; `progress.sh` flags a run past 25 minutes whatever its bound.
+  Source: gpt-6.2-sol:high (sol-11, sol-14), gemini-4-neon-high (neon-c1-6).
+- From pass 2: the output check also accepts `1.***` with no finding text, and refuses
+  `__1.__`; `capture.sh` ignores an `--exclude` that matches nothing, so a typo leaves the area
+  in the bundle (a check against the index and the disk refused a path the phase deleted, so it
+  was taken out); a folder whose resolved path ends in a newline still loses it in `$(pwd -P)`,
+  in capture and in the loops' scratchpad path, and a relative scratchpad under `CDPATH` gives
+  two lines; `--remove` refuses a final link but not a linked parent, `link/.`, or a Windows
+  junction. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
+- Also from pass 2: `gemini-loop.sh` and `preflight.sh` do not refuse a scratchpad inside the
+  repository, where agy's workspace discovery would still find the repository's rules
+  (`capture.sh` does refuse one); `deadline.py` passes on a child's own exit status 124, which
+  the Codex loop reads as its deadline. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
+- From pass 3: a run that exits non-zero is never judged, so a stream where a tool ran can still
+  be deleted after a confirmed downshift; the probe gate matches the verdict's text, which a
+  tool name could carry; an ERROR result with no `response`, or a stream with no result, skips
+  the probe; a `step_update` event with no payload passes. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 3).
+- Severity is High for `--remove` through a linked parent or a Windows junction, which deletes
+  what it reaches, and for a mistyped `--exclude`, which sends what was meant to stay out.
+
+### Steps To Reproduce
+
+1. On macOS, commit `drivers/aux.c` to a test repository.
+2. Run `codex-root.sh` on it.
+3. It exits 1 with `'aux.c' is a Windows device name`; the export should succeed on this host.
+
+### Example Scenario
+
+A Linux user reviews a C repository with an `aux.c`, and the Codex reviewer cannot start.
+
+### Notes For A Fix
+
+Apply the Windows-only name rules on Windows (case collisions on Windows and macOS), refuse
+`--remove` for a folder that is not a `codex-root` export, and treat an empty file as text.
+
+**Source:** /code-review high, and the real review run — phase review, external-review on Windows 2026-12-05.
+
+---
+
+<a id="ki-177"></a>
+
+## KI-177 — Windows hardening gaps in external-review's scratchpad and launches
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [scratchpad.py](../skills/external-review/scratchpad.py) — `owner = re.search(r"O:` · [deadline.py](../skills/external-review/deadline.py) — `def run_windows(` · [discovery.sh](../skills/external-review/discovery.sh) — `if models="$(agy models`
+
+### What Happens
+
+A grouped entry: what the Windows scratchpad and process checks do not yet catch.
+
+- The owner check never runs on Windows: `icacls /save` writes the access list without the
+  owner, so `O:` is absent and a pad another account created and owns passes `ensure`.
+  Source: gpt-6.2-sol:high (sol-4), gemini-4-neon-high (neon-c2-1).
+- A new Windows pad is created with the parent's access and locked a moment later; the rung
+  file, capture's outputs and the export destination are checked and then opened by name.
+  Source: gpt-6.2-sol:high (sol-5), gemini-4-neon-high (neon-c2-7, neon-c2-9).
+- The access-list parser refuses a private folder whose SACL carries flags and no entries
+  (`S:AI`), as an elevated session can show; `remove` on Windows uses no `\\?\` path, so a
+  long path is reported as already gone, and a read-only file blocks it; an empty `SystemRoot`
+  makes `System32\icacls.exe` relative. Source: gemini-4-neon-high (neon-c2-5, neon-c2-6,
+  neon-c2-8).
+- `deadline.py` on Windows returns 124 before the child has gone, so the caller's `mv` can meet a
+  file still held; it accepts `inf` seconds and a drive-relative name such as `C:codex.exe`.
+  Source: gemini-4-neon-high (neon-c1-10, neon-c1-11).
+- `discovery.sh` runs `agy models` outside `deadline.py`, so a hung listing has no bound and a
+  non-native `agy` is not refused there. Source: gpt-6.2-sol:high (sol-2), gemini-4-neon-high
+  (neon-c1-2).
+- A Git Bash session that exports `MSYS_NO_PATHCONV=1` breaks the calls that rely on Git Bash
+  converting a path for native Python. Source: gemini-4-neon-high (neon-c1-4, neon-c4-4).
+- The exporter runs a bare `git`: with its working folder outside the repository, a `PATH`
+  entry that names the checkout, or Python's own folder, can still supply a `git.exe`.
+  Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
+
+### Steps To Reproduce
+
+1. On Windows, as account B, create `C:\Temp\pad` and grant only account A's SID full access.
+2. As account A, run `scratchpad.py ensure C:\Temp\pad`.
+3. It exits 0; it should refuse a pad owned by another account, since B can rewrite the list.
+
+### Example Scenario
+
+On a shared Windows machine, another user pre-creates the scratchpad folder a review will use
+and later grants themselves access to the bundle and the answers.
+
+### Notes For A Fix
+
+Read the owner and the list with `GetNamedSecurityInfoW` through `ctypes`, and create the pad
+with its final descriptor (`CreateDirectoryW` with security attributes). Wait for the job's
+processes to end before `deadline.py` returns, require a finite bound, and route `agy models`
+through `deadline.py`.
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review, external-review on Windows 2026-12-05.
 
 ---
 
@@ -759,56 +845,6 @@ author; widen the URL forms with tests for each.
 
 ---
 
-<a id="ki-159"></a>
-
-## KI-159 — Edge cases in the review loops, preflight and progress.sh
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Code
-**Where:** [progress.sh](../skills/external-review/progress.sh) — `mins() {`
-
-### What Happens
-
-A grouped entry.
-
-- The loops accept any non-empty answer as done, and the fallback can downshift on a diagnostic
-  that is not about availability. Source: gpt-6.2-sol:high (sol-8, sol-9),
-  gemini-4-neon-high (neon-c5-3, neon-c5-13). This was KI-76 and KI-89.
-- `progress.sh` breaks on Linux, where `stat -f %m` succeeds with other output, and can miss an
-  active Codex run or credit a stale answer. Source: gpt-6.2-sol:high (sol-11, sol-12),
-  gemini-4-neon-high (neon-c6-1, neon-c6-2, neon-c6-3). This was KI-96 and KI-116.
-- The no-reviewer instructions disagree, stale `.start` files survive a retry, the failure
-  probe has no deadline, `deadline.py` has a signal race, and long version numbers sort wrongly.
-  Source: gpt-6.2-sol:high (sol-13), gemini-4-neon-high (neon-c5-7, neon-c5-9, neon-c5-10,
-  neon-c5-16, neon-c5-17, neon-c5-18).
-- `gemini-loop.sh` takes an availability phrase anywhere in agy's stderr as a refusal and moves
-  down a rung, without the confirming probe `codex-loop.sh` runs. Source: `/code-review high`,
-  pre-setup.
-- The rung readers block on a FIFO named `rungs` and accept a label rebuilt from a NUL byte; the
-  rung grammar lets `m1:-x` through; `gemini-loop.sh` accepts a whitespace-only prompt; the Codex
-  prompt check's `grep` takes a file named `--`. Source: gpt-6.2-sol:high, gemini-4-neon-high
-  (pass 3).
-
-### Steps To Reproduce
-
-1. On Linux, start a review and run `progress.sh`.
-2. It fails with an arithmetic error.
-
-### Example Scenario
-
-Reviews run on macOS today, so the Linux members wait for a machine that needs them.
-
-### Notes For A Fix
-
-Choose the `stat` form by testing for GNU once; treat only the reviewer's own error lines as
-availability errors.
-
-**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
 <a id="ki-160"></a>
 
 ## KI-160 — Fences and Markdown structure are parsed in several places
@@ -839,41 +875,6 @@ A new skill example breaks a text test for a reason unrelated to its content.
 One small parser, imported by the rest; this repository already has three callers.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
-<a id="ki-169"></a>
-
-## KI-169 — The design-review tests fail on Windows
-
-**Severity:** Low
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
-
-### What Happens
-
-On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
-failing the job there. The failures were not triaged: they may be test fixtures that assume
-POSIX, or real Windows bugs in its Python helpers.
-
-### Steps To Reproduce
-
-1. Open the CI run of any pull request.
-2. Read the windows-latest job's "design-review suites" step.
-3. It reports failures and passes; it should pass, or skip with reasons.
-
-### Example Scenario
-
-A change breaks design-review's grading on Windows and CI stays green.
-
-### Notes For A Fix
-
-Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
-step required on Windows. KI-151 owns this harness; fix it there.
-
-**Source:** this phase's CI runs, 2026-12-01.
 
 ---
 
@@ -952,6 +953,24 @@ production boundaries.
 - Pass 2's tests do not reach `--` in the name check, the Codex cleanup's new position, or the
   `codex-review.sh` and `red-check.sh` fixes of that pass; the rung test dropped its message
   assertions. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
+- From the 2.8.0 review: the Windows UNK-07 test queries the live OSV service; the scratchpad
+  tests read English `icacls` output and assume a permissive umask; `scratchpad.bats` and
+  `codex-ladder.bats` fake `agy` with a bash script a Windows host with `agy.exe` would bypass;
+  `deadline.bats` covers one of three job-setup failures and no relative PATH entry;
+  `test_scratchpad_acl.py` asserts a bare `Refused`; the FIFO, print-timeout and output-contract
+  tests skip their exit status. Source: gpt-6.2-sol:high, gemini-4-neon-high (neon-c3 to neon-c6).
+- From pass 2 of the 2.8.0 review: the git working-folder spy cannot show which `git.exe`
+  Windows picks and never asserts it ran; `--remove` has no Windows link or junction case; the
+  Gemini half of the `**1.**` test uses a form already accepted; no plan-mode newline case; no
+  CRLF stream with a blank line; the Gemini failure-probe line is not run by any test.
+  Source: gemini-4-neon-high (pass 2).
+- `tests/agy-probe.sh` tests denial through `-p`, not the stdin route the loops use; its deny
+  check greps the raw stream for the canary, which a JSON escape hides; the allow case passes
+  with no result event. Source: gpt-6.2-sol:high (pass 2).
+- From pass 3: no test excludes a path the phase deleted; the falsy `step_update` test covers
+  two values; nothing shows a relative destination is still removed after the exporter changes
+  folder; the tool-ran downshift test uses a SUCCESS result only. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 3).
 
 ### Steps To Reproduce
 

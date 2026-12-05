@@ -12,6 +12,13 @@ r=json.load(open(sys.argv[1]));assert eval(sys.argv[2],{'r':r}),r
 PY
 }
 
+# needs_zones: the IANA time zone data the S07 fixtures name. Windows Python ships none unless the
+# tzdata package is installed, so zoneinfo cannot load America/New_York there.
+needs_zones() {
+  python3 -c "import zoneinfo; zoneinfo.ZoneInfo('America/New_York'); zoneinfo.ZoneInfo('Asia/Tokyo')" 2>/dev/null \
+    || skip "no IANA time zone data on this host (Windows Python needs the tzdata package)"
+}
+
 @test "F-02: missing call attributes and arguments cannot leave stale mutable guards" {
   # Fails if a call setup error escapes the opaque-call invalidation path.
   for call in 'service.close(account)' 'close(account, missing)' 'close(account, **options)'; do
@@ -114,6 +121,7 @@ PY
   done
 }
 @test "real S07 baseline DST fixture guard executes and did not hold" {
+  needs_zones
   python3 - "$BATS_TEST_DIRNAME/fixtures/s07-real-dst.json" "$T/answer.md" <<'PY'
 import json,pathlib,sys
 pathlib.Path(sys.argv[2]).write_text(json.load(open(sys.argv[1]))['excerpt'])
@@ -252,6 +260,7 @@ PY
 }
 
 @test "host offset equality is executed with the answer's own explicit zones" {
+  needs_zones
   cat > "$T/answer.md" <<'PY'
 ```python
 from datetime import datetime, timezone
