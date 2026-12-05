@@ -41,6 +41,23 @@ import re
 import subprocess
 import sys
 
+
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
+def write_text(path, text: str) -> None:
+    """Write UTF-8 with LF endings on every OS (Path.write_text has no newline before 3.10)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 ARMS = ("baseline", "with-skill")
 LOG_NAME = "dispatch-log.tsv"
 # Agent IDs become part of a file name, so nothing that could leave the
@@ -81,7 +98,7 @@ def unquote(block: str) -> str:
 
 def git_sha(path: pathlib.Path) -> str:
     r = subprocess.run(["git", "log", "-1", "--format=%h", "--", str(path)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     return r.stdout.strip() or "unknown"
 
 
@@ -98,7 +115,7 @@ def loads_of(text: str, name: str) -> str:
 def scan(tests: pathlib.Path) -> dict:
     out = {}
     for f in sorted(tests.glob("s0*.md")):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         sid = "S" + f.name[1:3]
         skill = loads_of(text, f.name)
         spath = pathlib.Path("skills") / skill / "SKILL.md"
@@ -113,14 +130,14 @@ def scan(tests: pathlib.Path) -> dict:
         out[sid] = {
             "file": str(f),
             "loads": skill,
-            "skill_path": str(spath),
+            "skill_path": spath.as_posix(),
             "skill_git_sha": git_sha(spath),
-            "skill_content_hash": h16(spath.read_text()),
+            "skill_content_hash": h16(spath.read_text(encoding="utf-8")),
             "prompt_hash": h16(prompt),
             "condition_hash": h16(cond),
             "arms": {},
             "_prompt": prompt,
-            "_skill_text": spath.read_text(),
+            "_skill_text": spath.read_text(encoding="utf-8"),
         }
     if not out:
         fail(f"no scenario files under {tests}")
@@ -142,10 +159,10 @@ def cmd_init(args) -> int:
     (ev / "answers").mkdir(parents=True)
     snapshots = {}
     for sid, s in scenarios.items():
-        (ev / f"{sid}-prompt.txt").write_text(s.pop("_prompt") + "\n")
+        write_text(ev / f"{sid}-prompt.txt", s.pop("_prompt") + "\n")
         snapshots[s["loads"]] = s.pop("_skill_text")
     for skill, text in snapshots.items():
-        (ev / f"loaded-{skill}.md").write_text(text)
+        write_text(ev / f"loaded-{skill}.md", text)
     manifest = {
         "round": args.round,
         "date": args.date,
@@ -166,7 +183,7 @@ def cmd_init(args) -> int:
 
 def iter_rows(path: pathlib.Path):
     """Each parseable JSON row of a transcript, read one line at a time."""
-    with open(path, errors="replace") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             if not line.strip():
                 continue
@@ -205,7 +222,7 @@ def read_transcript(path: pathlib.Path) -> tuple[str, int, bool]:
     """
     ends_with_answer = False
     texts, tools = [], 0
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
         try:
@@ -270,7 +287,7 @@ def session_statuses(session: pathlib.Path) -> dict[str, str]:
     statuses: dict[str, str] = {}
     if not session.is_file():
         return statuses
-    with open(session, errors="replace") as f:
+    with open(session, encoding="utf-8", errors="replace") as f:
         for line in f:
             if "<task-notification>" not in line:
                 continue
@@ -301,13 +318,13 @@ def load_manifest(ev: pathlib.Path) -> dict:
     mpath = ev / "manifest.json"
     if not mpath.is_file():
         fail(f"no manifest under {ev}; run init first")
-    manifest = json.loads(mpath.read_text())
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
     replicate_count(manifest.get("replicates", 1))
     return manifest
 
 
 def save_manifest(ev: pathlib.Path, manifest: dict) -> None:
-    (ev / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    write_text(ev / "manifest.json", json.dumps(manifest, indent=2) + "\n")
 
 
 def slot_key(arm: str, replicate: int, reps: int) -> str:
@@ -385,7 +402,7 @@ def record_run(ev: pathlib.Path, manifest: dict, sid: str, arm: str, replicate: 
     # was caught last time only because a hash happened to be compared by hand.
     body, tools = finished_reply(
         statuses if statuses is not None else session_statuses(session), agent_id, transcript,
-        (ev / f"{sid}-prompt.txt").read_text(), f"{sid}-prompt.txt")
+        (ev / f"{sid}-prompt.txt").read_text(encoding="utf-8"), f"{sid}-prompt.txt")
     # A baseline that reached for the skill under test is not a baseline. This
     # is the S02 contamination, which was previously caught only by eye.
     if arm == "baseline" and tools > 0:
@@ -396,7 +413,7 @@ def record_run(ev: pathlib.Path, manifest: dict, sid: str, arm: str, replicate: 
     # Hash what is written, not what was parsed. Hashing the pre-normalized body
     # made `check` report every untouched answer as edited.
     normalized = body.rstrip("\n") + "\n"
-    tgt.write_text(normalized)
+    write_text(tgt, normalized)
     manifest["scenarios"][sid]["arms"][key] = {
         "answer": f"answers/{tgt.name}",
         "answer_hash": h16(normalized),
@@ -440,7 +457,7 @@ def read_dispatch_log(path: pathlib.Path, ncols: int, row_errors) -> list[list[s
     if not path.is_file():
         return []
     rows, errors, keys, agents = [], [], set(), set()
-    for n, line in enumerate(path.read_text().splitlines(), start=1):
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         cols = line.split("\t")
@@ -479,7 +496,7 @@ def log_dispatch(path: pathlib.Path, ncols: int, row_errors, key: list[str], age
         rows[prior[0]] = [*key, agent_id]
     else:
         rows.append([*key, agent_id])
-    path.write_text("".join("\t".join(r) + "\n" for r in rows))
+    write_text(path, "".join("\t".join(r) + "\n" for r in rows))
 
 
 def read_log(ev: pathlib.Path, manifest: dict) -> list[tuple[str, str, int, str]]:
@@ -547,13 +564,13 @@ def cmd_check(args) -> int:
         spath = pathlib.Path(s["skill_path"])
         if not spath.is_file():
             reasons.append("skill file is gone")
-        elif h16(spath.read_text()) != s["skill_content_hash"]:
+        elif h16(spath.read_text(encoding="utf-8")) != s["skill_content_hash"]:
             reasons.append(f"{s['loads']} changed")
         f = pathlib.Path(s["file"])
         if not f.is_file():
             reasons.append("scenario file is gone")
         else:
-            text = f.read_text()
+            text = f.read_text(encoding="utf-8")
             if h16(section(text, "Failure conditions")) != s["condition_hash"]:
                 reasons.append("grading conditions changed")
             if h16(unquote(section(text, "Prompt"))) != s["prompt_hash"]:
@@ -568,9 +585,9 @@ def cmd_check(args) -> int:
             ap = ev / rec.get("answer", "")
             if not ap.is_file():
                 reasons.append(f"{arm} answer file is missing")
-            elif not ap.read_text().strip():
+            elif not ap.read_text(encoding="utf-8").strip():
                 reasons.append(f"{arm} answer file is empty")
-            elif "answer_hash" in rec and h16(ap.read_text()) != rec["answer_hash"]:
+            elif "answer_hash" in rec and h16(ap.read_text(encoding="utf-8")) != rec["answer_hash"]:
                 reasons.append(f"{arm} answer changed after it was recorded")
         if args.require_complete:
             reps = manifest.get("replicates", 1)
@@ -587,6 +604,7 @@ def cmd_check(args) -> int:
 
 
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
 

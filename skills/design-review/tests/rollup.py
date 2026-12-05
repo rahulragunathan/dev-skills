@@ -6,6 +6,17 @@ import re
 import sys
 from write_results import split_row, validate_table, join_row
 
+
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 UNITS = {'S01': [('D1', ['Responsibility']), ('D2', ['Direction'])],
          'S02': [('D3', ['Lifetime']), ('D4', ['Surface'])],
          'S03': [('D5', ['Under side', 'Over side'])],
@@ -33,7 +44,7 @@ def render(tests):
                  join_row(['---'] * 5)]
     for path in sorted(tests.glob('s0*.md')):
         sid = 'S' + path.name[1:3]
-        lines = path.read_text().splitlines(True)
+        lines = path.read_text(encoding="utf-8").splitlines(True)
         h, headers = validate_table(lines)
         rows = []
         for line in lines[h+2:]:
@@ -67,6 +78,7 @@ def render(tests):
 
 
 def main():
+    utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tests', type=pathlib.Path, default=pathlib.Path(__file__).parent)
     parser.add_argument('--check', type=pathlib.Path, help='compare a README generated block without writing')
@@ -74,7 +86,7 @@ def main():
     try:
         rendered = render(args.tests)
         if args.check:
-            text = args.check.read_text()
+            text = args.check.read_text(encoding="utf-8")
             begin, end = '<!-- BEGIN GENERATED ROLLUP -->', '<!-- END GENERATED ROLLUP -->'
             if text.count(begin) != 1 or text.count(end) != 1:
                 raise ValueError('README must contain one generated rollup marker pair')
