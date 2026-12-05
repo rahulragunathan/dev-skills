@@ -28,6 +28,10 @@ install_fake() {
   [ -z "${NATIVE:-}" ] || cp "$NATIVE/fakes/bin/$1.exe" "$BIN/$1.exe"
 }
 
+# edit_fake <name> <sed script>: edit $BIN/<name> in place. Not with sed -i.bak: it renames the
+# original away first, and on Windows the rename onto the now-missing name lands on <name>.exe.
+edit_fake() { sed "$2" "$BIN/$1" > "$BIN/$1.new" && cat "$BIN/$1.new" > "$BIN/$1" && rm -f "$BIN/$1.new"; }
+
 setup() {
   unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
@@ -253,10 +257,10 @@ SH
 
 @test "QC T2-3: healthy Codex configuration output cannot become a timeout" {
   fake_codex_ready
-  sed -i.bak '/exit 0/i\
+  edit_fake codex '/exit 0/i\
 echo stream_idle_timeout_ms=300000\
 echo stream_idle_timeout_ms=300000 >&2\
-' "$BIN/codex"
+'
   run preflight --root "$TEST_TMP" --codex-model selected
   [ "$status" -eq 0 ]
   [[ "$output" == *"codex"*"READY"* ]]
@@ -264,9 +268,9 @@ echo stream_idle_timeout_ms=300000 >&2\
 
 @test "QC T2-4: the Codex probe carries the real high reasoning effort" {
   fake_codex_ready; fake_agy_ready
-  sed -i.bak '2i\
+  edit_fake codex '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
-' "$BIN/codex"
+'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
   grep -Fx 'model_reasoning_effort=high' "$TEST_TMP/codex-args"
@@ -292,7 +296,8 @@ PY
   run bash "$TEST_TMP/probe.sh"
   [ "$status" -eq 0 ]
   grep -Fx 'model_reasoning_effort=high' "$TEST_TMP/failure-probe-args"
-  grep -Fx -- "$TEST_TMP" "$TEST_TMP/failure-probe-args"
+  # Git Bash hands the root to native Python, and so to codex, in Windows form.
+  grep -Fx -- "$(native_path "$TEST_TMP")" "$TEST_TMP/failure-probe-args"
 }
 
 @test "QC T5 preflight: exhausted availability ladder reports each rung once" {
@@ -309,9 +314,9 @@ PY
 # default when a bare slug is given; this pins the pair overriding it.
 @test "a slug:effort rung probes at that effort, and -m gets the slug alone" {
   fake_codex_ready; fake_agy_ready
-  sed -i.bak '2i\
+  edit_fake codex '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
-' "$BIN/codex"
+'
   run preflight --root "$TEST_TMP" --codex-model selected:medium --gemini-model selected
   [ "$status" -eq 0 ]
   grep -Fx 'model_reasoning_effort=medium' "$TEST_TMP/codex-args"
@@ -369,9 +374,9 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 @test "the Gemini probe passes no --effort" {
   # Fails if the probe adds --effort, which agy refuses for any model whose id carries another effort.
   fake_codex_ready; fake_agy_ready
-  sed -i.bak '2i\
+  edit_fake agy '2i\
 for a in "$@"; do [ "$a" = --effort ] \&\& { echo "error: --model x conflicts with --effort=high" >\&2; exit 2; }; done\
-' "$BIN/agy"
+'
   run preflight --gemini-model gemini-4-neon-xhigh
   [[ "$output" == *"gemini"*"READY"* ]]
 }
@@ -403,7 +408,7 @@ discovery_script() {
   mkdir -p "$er"
   cp "$BATS_TEST_DIRNAME/../discovery.sh" "$BATS_TEST_DIRNAME/../scratchpad.py" "$er/"
   fake_ladder() {   # $1 = file, $2 = shell body, $3 = how many leading args to drop
-    printf 'import subprocess, sys\nbody = %s\nsys.exit(subprocess.run(["bash", "-c", body, "ladder", *sys.argv[1 + %s:]]).returncode)\n' \
+    printf 'import os, subprocess, sys\nbody = %s\nsys.exit(subprocess.run([os.environ.get("FAKE_BASH", "bash"), "-c", body, "ladder", *sys.argv[1 + %s:]]).returncode)\n' \
       "$(printf '%s' "$2" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" "$3" > "$1"
   }
   fake_ladder "$er/codex-ladder.py" "f() { $1 }; f \"\$@\"" 1
@@ -565,15 +570,15 @@ SH
   install_fake codex
   run preflight --codex-model m:high --gemini-model g --root "$TEST_TMP/root"
   grep -qx -- '-C' "$TEST_TMP/codex-args" || false
-  grep -qxF -- "$TEST_TMP/root" "$TEST_TMP/codex-args"
+  grep -qxF -- "$(native_path "$TEST_TMP/root")" "$TEST_TMP/codex-args"
 }
 
 @test "the Gemini probe runs a suffix-less id at high, as the review does" {
   # Fails if the probe checks a suffix-less id at agy's default while the review runs it at high (F-132).
   fake_codex_ready; fake_agy_ready
-  sed -i.bak '2i\
+  edit_fake agy '2i\
 printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
-' "$BIN/agy"
+'
   run preflight --gemini-model gemini-4-neon
   grep -qx -- '--effort' "$TEST_TMP/agy-args" || false
   grep -qx -- 'high' "$TEST_TMP/agy-args"
@@ -786,7 +791,7 @@ probe_args_in() {
 
 @test "the documented Gemini loop measures the prompt in bytes" {
   # Fails if a multibyte prompt under the character limit but over the byte limit is sent (pass 2, Codex 8).
-  python3 -c "open('$TEST_TMP/gemini_prompt_p1_c1.txt','w',encoding='utf-8').write('é'*70000)"
+  python3 -I -X utf8 -c "import sys; open(sys.argv[1],'w',encoding='utf-8').write('é'*70000)" "$TEST_TMP/gemini_prompt_p1_c1.txt"
   gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
   run bash "$TEST_TMP/gemini.sh"
   [ ! -e "$TEST_TMP/AGY-RAN" ]
@@ -917,7 +922,9 @@ loop_fixture() {
   run bash -c 'umask 022; exec bash "$0" --scratchpad "$1" --codex-cache "$2"' \
     "$BATS_TEST_DIRNAME/../discovery.sh" "$TEST_TMP/new pad" "$TEST_TMP/none.json"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(python3 -I -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$TEST_TMP/new pad")" = 0o700 ] || false
+  # POSIX mode only: on Windows the pad is guarded by its ACL, which scratchpad.bats checks.
+  [ -n "${NATIVE:-}" ] \
+    || [ "$(python3 -I -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$TEST_TMP/new pad")" = 0o700 ] || false
   run env -i PATH=/usr/bin:/bin bash "$BATS_TEST_DIRNAME/../discovery.sh" --help
   [ "$status" -eq 0 ] || false
 }
