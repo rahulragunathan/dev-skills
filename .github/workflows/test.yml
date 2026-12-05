@@ -76,12 +76,15 @@ jobs:
       - name: Unit tests
         run: python3 -X utf8 -m unittest discover tests
       - name: phase-workflow and project-docs suites
+        if: ${{ !cancelled() }}   # every suite reports, even after an earlier one failed
         run: bats skills/phase-workflow/tests/*.bats skills/project-docs/tests/*.bats
       - name: design-review suites
+        if: ${{ !cancelled() }}   # every suite reports, even after an earlier one failed
         # Required on macOS and Linux; its Windows support is not built yet.
         continue-on-error: ${{ runner.os == 'Windows' }}
         run: bats skills/design-review/tests/*.bats
       - name: external-review suites
+        if: ${{ !cancelled() }}   # every suite reports, even after an earlier one failed
         # Reported, not required, until external-review's platform fixes land (GNU stat in
         # progress.sh on Linux, the sandbox test on hosted macOS, all of it on Windows).
         continue-on-error: true
