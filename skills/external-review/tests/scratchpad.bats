@@ -22,6 +22,9 @@ teardown() { cd /; [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"; }
 
 windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 
+# This account as Windows names it: "name","SID". Git Bash's own whoami takes no /user.
+win_whoami() { MSYS_NO_PATHCONV=1 "$(cygpath -u "$SYSTEMROOT")/System32/whoami.exe" /user /fo csv /nh | tr -d '\r'; }
+
 discover() { bash "$ER/discovery.sh" --scratchpad "$1" --codex-cache "$TEST_TMP/no-cache.json"; }
 
 # The access entries on a Windows path, one per line, without icacls's header and summary.
@@ -38,7 +41,7 @@ acl_entries() {
   if windows; then
     entries="$(acl_entries "$PAD")"
     [ "$(printf '%s\n' "$entries" | grep -c .)" -eq 1 ] || { echo "$entries"; false; }
-    me="$(whoami //user //fo csv //nh | cut -d, -f1 | tr -d '"')"
+    me="$(win_whoami | cut -d, -f1 | tr -d '"')"
     [[ "$(printf '%s' "$entries" | tr 'A-Z' 'a-z')" == "$(printf '%s' "$me" | tr 'A-Z' 'a-z')":* ]] || { echo "$entries / $me"; false; }
   else
     [ "$(stat -c %a "$PAD" 2>/dev/null || stat -f %Lp "$PAD")" = 700 ] || false
@@ -76,7 +79,7 @@ acl_entries() {
   # %TEMP%, which always grants SYSTEM and Administrators too.
   windows || skip "Windows access lists"
   mkdir "$PAD"
-  me="$(whoami //user //fo csv //nh | cut -d, -f2 | tr -d '"\r')"
+  me="$(win_whoami | cut -d, -f2 | tr -d '"')"
   MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$PAD")" /inheritance:r /grant:r "*$me:(OI)(CI)F" \
     '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' >/dev/null
   run discover "$PAD"

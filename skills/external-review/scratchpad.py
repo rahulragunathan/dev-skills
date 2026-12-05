@@ -80,12 +80,14 @@ def windows_sid() -> str:
 
 
 def windows_sddl(path: str) -> str:
-    """path's security descriptor as SDDL, from icacls /save (UTF-16: the name, then the SDDL)."""
+    """path's security descriptor as SDDL, from icacls /save (the name, then the SDDL)."""
     with tempfile.TemporaryDirectory() as tmp:
         saved = os.path.join(tmp, "acl.txt")
         windows_run(system_program("icacls.exe"), path, "/save", saved)
-        with open(saved, encoding="utf-16") as f:
-            lines = [line.strip() for line in f if line.strip()]
+        # UTF-16LE, without a byte-order mark on current Windows; drop one if a release adds it.
+        with open(saved, encoding="utf-16-le") as f:
+            lines = [line.strip("\ufeff \t\r\n") for line in f]
+        lines = [line for line in lines if line]
     if len(lines) < 2:
         raise Refused(f"cannot read the access list of {path}")
     return lines[1]

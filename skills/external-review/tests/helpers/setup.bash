@@ -11,11 +11,12 @@ setup_capture_env() {
   export REPO="$TEST_TMP/repo"
   export OUT="$TEST_TMP/out"
   mkdir -p "$OUTSIDE" "$REPO"
-  mkdir -m 700 "$OUT"   # capture.sh writes only into a private folder
   printf 'SECRET-CANARY\n' > "$OUTSIDE/secret.txt"
 
   local here; here="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   export CAPTURE="$(dirname "$here")/capture.sh"
+  # capture.sh writes only into a private folder; Git Bash cannot apply mkdir -m on Windows.
+  python3 -I -X utf8 "$(dirname "$here")/scratchpad.py" ensure "$OUT" || return 1
 
   cd "$REPO" || return 1
   git init -q -b main .

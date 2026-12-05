@@ -811,7 +811,8 @@ probe_args_in() {
 @test "discovery that stops early leaves no rung file from an earlier run" {
   # Fails if a discovery that refuses (here: a ladder script missing) leaves the previous run's
   # rungs in place, for the loops to read as current.
-  er="$TEST_TMP/er-stale"; mkdir -p "$er"; mkdir -m 700 "$TEST_TMP/sp-stale"
+  er="$TEST_TMP/er-stale"; mkdir -p "$er"
+  python3 -I -X utf8 "$BATS_TEST_DIRNAME/../scratchpad.py" ensure "$TEST_TMP/sp-stale"
   cp "$BATS_TEST_DIRNAME/../discovery.sh" "$BATS_TEST_DIRNAME/../scratchpad.py" "$er/"
   printf 'codex old:max\ngemini old-max\n' > "$TEST_TMP/sp-stale/rungs"
   run bash "$er/discovery.sh" --scratchpad "$TEST_TMP/sp-stale"
