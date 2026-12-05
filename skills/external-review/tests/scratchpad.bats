@@ -1,0 +1,145 @@
+#!/usr/bin/env bats
+#
+# The review scratchpad holds the material sent to the reviewers and their answers, so it is
+# private from the moment it exists, on every OS. Every test names the condition that turns it
+# red.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  unset CLAUDE_PLUGIN_ROOT
+  export TEST_TMP="$(mktemp -d)"
+  local here; here="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
+  export ER="$(dirname "$here")"
+  export PAD="$TEST_TMP/pad"
+  # discovery.sh reads the reviewers' listings; fakes keep the network out of it.
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
+  export PATH="$TEST_TMP/bin:$PATH"
+}
+
+teardown() { cd /; [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"; }
+
+windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+
+discover() { bash "$ER/discovery.sh" --scratchpad "$1" --codex-cache "$TEST_TMP/no-cache.json"; }
+
+# The access entries on a Windows path, one per line, without icacls's header and summary.
+acl_entries() {
+  MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$1")" | sed -e '/^Successfully processed/d' -e '/^$/d' \
+    | sed -e "s|^$(cygpath -w "$1" | sed 's/[\\.]/\\&/g')||" -e 's/^ *//'
+}
+
+@test "a new scratchpad is private" {
+  # Fails if discovery creates the pad with the parent's access: on Windows, mkdir -m is ignored
+  # and the pad inherits the temp folder's entries.
+  run discover "$PAD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  if windows; then
+    entries="$(acl_entries "$PAD")"
+    [ "$(printf '%s\n' "$entries" | grep -c .)" -eq 1 ] || { echo "$entries"; false; }
+    me="$(whoami //user //fo csv //nh | cut -d, -f1 | tr -d '"')"
+    [[ "$(printf '%s' "$entries" | tr 'A-Z' 'a-z')" == "$(printf '%s' "$me" | tr 'A-Z' 'a-z')":* ]] || { echo "$entries / $me"; false; }
+  else
+    [ "$(stat -c %a "$PAD" 2>/dev/null || stat -f %Lp "$PAD")" = 700 ] || false
+  fi
+}
+
+@test "an existing scratchpad open to others is refused before anything in it is removed" {
+  # Fails if discovery takes an existing pad as it finds it, and clears its rung file.
+  windows && skip "POSIX modes; the Windows case is the second-entry test"
+  mkdir -m 755 "$PAD"
+  printf 'codex old\ngemini old\n' > "$PAD/rungs"
+  run discover "$PAD"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"refused"* ]] || false
+  [ "$(head -1 "$PAD/rungs")" = "codex old" ] || false
+}
+
+@test "a scratchpad that is a link is refused" {
+  # Fails if discovery follows a link and writes the rung file wherever it points.
+  mkdir -m 700 "$TEST_TMP/target"
+  if windows; then
+    python3 -I -c 'import _winapi, sys; _winapi.CreateJunction(sys.argv[1], sys.argv[2])' \
+      "$(cygpath -w "$TEST_TMP/target")" "$(cygpath -w "$PAD")"
+  else
+    ln -s "$TEST_TMP/target" "$PAD"
+  fi
+  run discover "$PAD"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"refused"* ]] || false
+  [ ! -e "$TEST_TMP/target/rungs" ] || false
+}
+
+@test "on Windows, a second principal's entry on the scratchpad makes it refused" {
+  # Fails if discovery accepts a pad another account can read.
+  windows || skip "Windows access lists"
+  run discover "$PAD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$PAD")" /grant '*S-1-1-0:(R)' >/dev/null
+  run discover "$PAD"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"refused"* ]] || false
+}
+
+@test "on Windows, a file created in the scratchpad gets only the owner's entry" {
+  # Fails if the pad's single entry does not reach what is written inside it.
+  windows || skip "Windows access lists"
+  run discover "$PAD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf 'x\n' > "$PAD/inside.txt"
+  entries="$(acl_entries "$PAD/inside.txt")"
+  [ "$(printf '%s\n' "$entries" | grep -c .)" -eq 1 ] || { echo "$entries"; false; }
+}
+
+@test "on Windows, a folder a detached child still holds is left with a note" {
+  # Fails if removing a scratch folder that a reviewer's leftover process holds raises, so the
+  # caller's result is replaced by an error (2.7.1's WinError 32).
+  windows || skip "Windows keeps a process's working folder from being removed"
+  mkdir -p "$TEST_TMP/held/sub"
+  printf 'x\n' > "$TEST_TMP/held/sub/body.txt"
+  ( cd "$TEST_TMP/held" && python3 -I -c 'import subprocess, sys
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' )
+  run --separate-stderr python3 -I -X utf8 "$ER/scratchpad.py" remove "$TEST_TMP/held"
+  [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
+  [[ "$stderr" == "note: could not remove "* ]] || { echo "$stderr"; false; }
+  [ ! -e "$TEST_TMP/held/sub/body.txt" ] || false
+}
+
+@test "removing a scratch folder that nothing holds leaves no note" {
+  # Fails if the tolerant removal leaves the folder or reports a note on a clean removal.
+  mkdir -p "$TEST_TMP/free/sub"
+  printf 'x\n' > "$TEST_TMP/free/sub/a.txt"
+  run --separate-stderr python3 -I -X utf8 "$ER/scratchpad.py" remove "$TEST_TMP/free"
+  [ "$status" -eq 0 ] || false
+  [ -z "$stderr" ] || { echo "$stderr"; false; }
+  [ ! -e "$TEST_TMP/free" ] || false
+}
+
+@test "capture writes its bundle only into a private folder" {
+  # Fails if capture.sh creates its output folder with the default mode, or writes into an
+  # existing one others can read.
+  windows && skip "POSIX modes; discovery's tests cover the Windows access list"
+  mkdir -p "$TEST_TMP/repo" && cd "$TEST_TMP/repo" && git init -q -b main . \
+    && git -c user.email=t@example.invalid -c user.name=T commit -q --allow-empty -m base
+  printf 'x\n' > a.txt
+  run bash "$ER/capture.sh" phase "$TEST_TMP/new-out" HEAD
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(stat -c %a "$TEST_TMP/new-out" 2>/dev/null || stat -f %Lp "$TEST_TMP/new-out")" = 700 ] || false
+  mkdir -m 755 "$TEST_TMP/open-out"
+  run bash "$ER/capture.sh" phase "$TEST_TMP/open-out" HEAD
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/open-out/bundle.txt" ] || false
+}
+
+@test "preflight keeps its temporary files inside the scratchpad" {
+  # Fails if preflight makes its temporary folder in the system temp folder: with that folder
+  # unwritable it cannot probe at all.
+  printf '#!/usr/bin/env bash\nprintf "ready\\n"\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
+  mkdir -m 700 "$PAD"
+  TMPDIR="$TEST_TMP/no-such-temp" run bash "$ER/preflight.sh" --scratchpad "$PAD" --gemini-model selected
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }
+  [ -z "$(ls -A "$PAD")" ] || { ls -A "$PAD"; false; }
+}
