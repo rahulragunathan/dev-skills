@@ -186,3 +186,42 @@ PY
   [ "$status" -eq 0 ] || false
   [ "$output" = "gpt-6-sol:high" ]
 }
+
+# --- UTF-8 on every platform (W-01, W-07) ------------------------------------
+
+@test "a cache holding UTF-8 punctuation is read as UTF-8, whatever the locale" {
+  # Fails if the cache is read in the locale's encoding: on Windows that is cp1252, where 0x9d
+  # (the last byte of a right double quote) has no character, and the ladder comes out empty.
+  cache gpt-6-sol:1
+  python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["models"][0]["description"] = "Sol’s “best”"
+open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False))' "$TEST_TMP/cache.json"
+  grep -q "$(printf '\xe2\x80\x9d')" "$TEST_TMP/cache.json" || false   # the fixture carries the bytes
+  run python3 -I "$LADDER" "$TEST_TMP/cache.json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "gpt-6-sol:high" ] || false
+}
+
+@test "discovery shows why the Codex cache could not be read" {
+  # Fails if discovery discards codex-ladder.py's stderr, so a cache that is not UTF-8 reads as
+  # "no model offers it" with nothing naming the decode error.
+  printf '{"models": [{"slug": "gpt-6-sol", "description": "\xff"}]}' > "$TEST_TMP/bad.json"
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
+  PATH="$TEST_TMP/bin:$PATH" run bash "$(dirname "$LADDER")/discovery.sh" --scratchpad "$TEST_TMP/pad" \
+    --codex-cache "$TEST_TMP/bad.json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"UnicodeDecodeError"* ]] || { echo "$output"; false; }
+}
+
+@test "discovery refuses a python3 that cannot run, before it creates the scratchpad" {
+  # Fails if discovery goes on with a python3 that does not run (the Microsoft Store stub exits
+  # 9009 and opens the Store), so every helper call fails without a word.
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!/usr/bin/env bash\nexit 9009\n' > "$TEST_TMP/bin/python3"; chmod +x "$TEST_TMP/bin/python3"
+  PATH="$TEST_TMP/bin:$PATH" run bash "$(dirname "$LADDER")/discovery.sh" --scratchpad "$TEST_TMP/pad"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"python3"*"Microsoft Store stub"* ]] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/pad" ] || false
+}
