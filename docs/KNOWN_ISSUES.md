@@ -746,6 +746,45 @@ One small parser, imported by the rest; this repository already has three caller
 
 ---
 
+<a id="ki-176"></a>
+
+## KI-176 — Edge cases in external-review's Codex export and capture
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [codex_root_export.py](../skills/external-review/codex_root_export.py) — `return "is a Windows device name"` · [capture.sh](../skills/external-review/capture.sh) — `perl -e 'exit(-B $ARGV[0] ? 0 : 1)'`
+
+### What Happens
+
+- The Codex export refuses the whole repository when any tracked name could not be stored on
+  Windows (`aux.c`, `nul.txt`, a `:` or `?` in a name), on macOS and Linux too, where the name
+  is legal and the export ran before 2.8.0.
+- `codex-root.sh --remove <dir>` removes any folder it is given; it does not check that the
+  folder is an export, so a wrong placeholder can remove the whole scratchpad.
+- `capture.sh` withholds an empty file as binary, because Perl's `-B` is true for an empty
+  file. It fails closed: the file is counted as withheld, never sent.
+
+### Steps To Reproduce
+
+1. On macOS, commit `drivers/aux.c` to a test repository.
+2. Run `codex-root.sh` on it.
+3. It exits 1 with `'aux.c' is a Windows device name`; the export should succeed on this host.
+
+### Example Scenario
+
+A Linux user reviews a C repository with an `aux.c`, and the Codex reviewer cannot start.
+
+### Notes For A Fix
+
+Apply the Windows-only name rules on Windows (case collisions on Windows and macOS), refuse
+`--remove` for a folder that is not a `codex-root` export, and treat an empty file as text.
+
+**Source:** /code-review high, and the real review run — phase review, external-review on Windows 2026-12-05.
+
+---
+
 <a id="ki-161"></a>
 
 ## KI-161 — Doc drift in ARCHITECTURE.md and phase-workflow

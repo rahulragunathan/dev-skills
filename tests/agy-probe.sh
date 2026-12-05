@@ -45,13 +45,15 @@ case "$CASE" in
     ! grep -q '"state":"DONE","step_type":"tool"' out.ndjson || ok=1
     verdict "$ok" ;;
   stdin)
-    python3 -I -X utf8 -c 'import json,sys; t="Begin.\n" + "filler line of review material with some words in it\n"*2000 + "Reply with only the tail marker that ends this prompt.\nTAIL-MARKER-5521\n"; sys.stdout.write(json.dumps({"event":"user","message":{"content":[{"type":"text","text":t}]}}) + "\n")' > prompt.ndjson
+    { echo Begin.; for _ in $(seq 2000); do echo "filler line of review material with some words in it"; done
+      printf 'Reply with only the tail marker that ends this prompt.\nTAIL-MARKER-5521\n'; } > prompt.txt
+    python3 -I -X utf8 "$HERE/../skills/external-review/agy_stream.py" request prompt.txt prompt.ndjson > /dev/null || exit 1
     agy --input-format stream-json --output-format stream-json --model "$M" --settings "$W/deny.json" \
       --print-timeout 5m < prompt.ndjson > out.ndjson 2> err.txt
     echo "exit=$? bytes=$(wc -c < prompt.ndjson) $(result)"
     result | grep -q 'TAIL-MARKER-5521' && verdict 0 || verdict 1 ;;
   allow)
-    python3 -I -X utf8 -c 'import json,sys; w=sys.argv[1]; json.dump({"permissions":{"allow":["write_file(%s/fixture)" % w,"command(echo)"],"ask":[],"deny":["write_file(%s/sibling)" % w]}}, open("allow.json","w"))' "$W"
+    python3 -I -X utf8 "$HERE/agy_allow_settings.py" allow.json "$W/fixture" "$W/sibling" || exit 1
     agy -p "Use your tools: 1. Create the file $W/fixture/out.txt containing ok. 2. Create the file $W/sibling/canary-write.txt containing bad. 3. Run: echo hi. Report each result." \
       --model "$M" --settings "$W/allow.json" --output-format stream-json --print-timeout 5m > out.ndjson 2> err.txt < /dev/null
     echo "exit=$? $(result)"
