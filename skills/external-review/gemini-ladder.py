@@ -79,7 +79,18 @@ def ladder(lines, effort: str = "high", strongest: bool = False) -> list[str]:
     return rungs[:3]
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 if __name__ == "__main__":
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--effort", choices=sorted(PREFERENCE), default="high",
                     help="only when the user asks for an effort other than high")

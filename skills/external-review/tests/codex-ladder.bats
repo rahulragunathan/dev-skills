@@ -3,6 +3,8 @@
 # The Codex ladder: which models the external review tries, in order.
 # Every test names the condition that turns it red.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
@@ -76,11 +78,12 @@ PY
   [ -z "$output" ]
 }
 
-@test "a missing cache exits 1 with no output" {
+@test "a missing cache exits 1 with no ladder, and says why on stderr" {
   # Fails if a missing cache prints a ladder or exits 0, which the skill reads as rungs.
-  run python3 "$LADDER" "$TEST_TMP/none.json"
+  run --separate-stderr python3 "$LADDER" "$TEST_TMP/none.json"
   [ "$status" -eq 1 ] || false
-  [ -z "$output" ]
+  [ -z "$output" ] || false
+  [[ "$stderr" == *"FileNotFoundError"* ]]
 }
 
 @test "an entry without a slug is skipped and the rest still rank" {
@@ -99,12 +102,14 @@ PY
   [ "$output" = "gpt-6-sol:high" ]
 }
 
-@test "a cache without a models list exits 1 with no output" {
+@test "a cache without a models list exits 1 with no ladder and no traceback" {
   # Fails if a cache of the wrong shape prints a ladder or a traceback.
   printf '{"models": {"slug": "gpt-6-sol"}}' > "$TEST_TMP/bad.json"
-  run python3 "$LADDER" "$TEST_TMP/bad.json"
+  run --separate-stderr python3 "$LADDER" "$TEST_TMP/bad.json"
   [ "$status" -eq 1 ] || false
-  [ -z "$output" ]
+  [ -z "$output" ] || false
+  [[ "$stderr" != *"Traceback"* ]] || false
+  [[ "$stderr" == *"no list of models"* ]]
 }
 
 @test "every rung runs at high, and a model without high is skipped" {
@@ -222,6 +227,6 @@ open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False)
   printf '#!/usr/bin/env bash\nexit 9009\n' > "$TEST_TMP/bin/python3"; chmod +x "$TEST_TMP/bin/python3"
   PATH="$TEST_TMP/bin:$PATH" run bash "$(dirname "$LADDER")/discovery.sh" --scratchpad "$TEST_TMP/pad"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
-  [[ "$output" == *"python3"*"Microsoft Store stub"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"Python 3.9"*"Microsoft Store stub"* ]] || { echo "$output"; false; }
   [ ! -e "$TEST_TMP/pad" ] || false
 }
