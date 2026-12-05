@@ -95,7 +95,7 @@ exit 0"
 
 @test "a program on no PATH entry exits 127 and names it" {
   # Fails if a missing reviewer CLI surfaces as a Python traceback instead of a line naming it.
-  run --separate-stderr python3 -I -X utf8 "$DEADLINE" 30 no-such-reviewer-cli
+  run -127 --separate-stderr python3 -I -X utf8 "$DEADLINE" 30 no-such-reviewer-cli
   [ "$status" -eq 127 ] || { echo "$output / $stderr"; false; }
   [[ "$stderr" == *"no-such-reviewer-cli"* ]] || { echo "$stderr"; false; }
   [[ "$stderr" != *"Traceback"* ]] || { echo "$stderr"; false; }
