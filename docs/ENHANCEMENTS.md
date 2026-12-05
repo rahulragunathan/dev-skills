@@ -27,7 +27,7 @@ Priority is about value, not urgency. Effort is a rough estimate — a session, 
 ## ENH-49 — Run external-review on Windows
 
 **Priority:** High · **Effort:** ~2 days
-**Where:** [codex-ladder.py](../skills/external-review/codex-ladder.py) — `json.loads(path.read_text())` · **Regression Net:** `skills/external-review/tests/`
+**Where:** [codex-ladder.py](../skills/external-review/codex-ladder.py) — `json.loads(path.read_text(encoding="utf-8"))` · **Regression Net:** `skills/external-review/tests/`
 
 ### What It Is
 
