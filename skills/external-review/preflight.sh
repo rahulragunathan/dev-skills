@@ -6,6 +6,8 @@
 #                [--root DIR] [--timeout SECONDS] [--authored-by codex|gemini]
 # The probes' answers go in a temporary folder inside PAD, the review scratchpad, which is
 # made private first (scratchpad.py, beside this script).
+# Gemini probes send the question on stdin, with every tool denied, and are judged by the same
+# completion rule as the review (agy_stream.py, beside this script).
 # Codex pairs probe at the supplied effort; a bare slug defaults to high. Codex
 # probes run in DIR, the prepared review root, which is required whenever a
 # Codex model is given. Gemini ids for efforts the review never uses are refused.
@@ -75,12 +77,20 @@ for m in ${GEMINI_MODELS[@]+"${GEMINI_MODELS[@]}"}; do
 done
 HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
 RUNNER="$HERE/deadline.py"
+# A native program reads a Windows path; Git Bash's own paths mean nothing to it.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+stream_py() { MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$HERE/agy_stream.py")" "$@"; }
 
 python3 -I -X utf8 "$HERE/scratchpad.py" ensure "$PAD" || exit 1
 TMP="$(mktemp -d "$PAD/preflight.XXXXXX")" || { echo "CANNOT CREATE TEMP DIR"; exit 1; }
 trap 'python3 -I -X utf8 "$HERE/scratchpad.py" remove "$TMP"' EXIT
 
 PROBE='Reply with the single word: ready'
+if [ "${#GEMINI_MODELS[@]}" -gt 0 ]; then
+  printf '%s\n' "$PROBE" > "$TMP/probe.txt"
+  stream_py request "$(native "$TMP/probe.txt")" "$(native "$TMP/probe.json")" >/dev/null \
+    && stream_py settings "$(native "$TMP/settings.json")" || { echo "CANNOT BUILD THE GEMINI PROBE"; exit 1; }
+fi
 READY_COUNT=0
 DOWN=()
 
@@ -160,14 +170,26 @@ probe() {
       # An id with an effort suffix carries its own, and agy refuses a second
       # one; a suffix-less id is told high, exactly as the review loop does.
       case "$model" in *-high|*-xhigh|*-max|*-medium) EFFORT=() ;; *) EFFORT=(--effort high) ;; esac
-      python3 -I -X utf8 "$RUNNER" "$DEADLINE" agy -p "$PROBE" --model "$model" ${EFFORT[@]+"${EFFORT[@]}"} \
-        --print-timeout "${DEADLINE}s" > "$OUT" 2> "$ERR" < /dev/null
+      MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$RUNNER")" "$DEADLINE" agy --input-format stream-json \
+        --output-format stream-json --model "$model" ${EFFORT[@]+"${EFFORT[@]}"} \
+        --settings "$(native "$TMP/settings.json")" --print-timeout "${DEADLINE}s" \
+        > "$TMP/gemini.stream" 2> "$ERR" < "$TMP/probe.json"
     fi
     rc=$?
-    if [ "$rc" = 124 ] || cut_off "$ERR"; then
+    verdict=0 VERDICT=""
+    if [ "$reviewer" = gemini ] && [ "$rc" = 0 ]; then
+      # The answer counts only under the review's own completion rule; it lands in $OUT.
+      if [ -s "$TMP/gemini.stream" ]; then
+        VERDICT="$(stream_py verdict "$(native "$TMP/gemini.stream")" "$(native "$ERR")" "$(native "$OUT")")" || verdict=$?
+      fi
+      [ "$verdict" = 3 ] && verdict=0   # an empty answer: a silent zero, its reason read from stderr below
+    fi
+    if [ "$rc" = 124 ] || [ "$verdict" = 2 ] || cut_off "$ERR"; then
       result="TIMEOUT — inconclusive"
     elif [ "$rc" = 0 ] && [ "$(tr -d '\r\n' < "$OUT")" = ready ]; then
       result=READY
+    elif [ "$verdict" = 1 ]; then
+      result="NO ANSWER — $VERDICT"
     elif [ "$rc" = 0 ] && [ -s "$OUT" ]; then
       result="NO ANSWER — expected the single word ready"
     elif [ "$rc" = 0 ]; then

@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # gemini-loop.sh — run one Gemini review attempt down the ladder discovery.sh wrote.
 #
-#   bash gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A
+#   bash gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A [--timeout S]
 #
-# Reads the `gemini` line of DIR/rungs and the prompt DIR/gemini_prompt_p<N>_c<C>.txt. Each rung
-# writes DIR/gemini_<MODE>_p<N>_c<C>_a<A>_<model>.{txt,part,err,state,start}: .txt only for a
-# finished answer; a cut-off or failed one is set aside as .partial. .state is done, cut-off,
-# failed or unavailable. It downshifts only on an availability error.
+# Reads the `gemini` line of DIR/rungs and the prompt DIR/gemini_prompt_p<N>_c<C>.txt. The prompt
+# reaches agy on stdin as a stream-json request, never as an argument, and every session runs
+# with settings that deny all tools (agy_stream.py, beside this script, builds both). Each run is
+# bounded by deadline.py at S seconds (default 1560); agy's own print timeout is 60 seconds less.
 #
-# Exit 0 after the loop ran (the .state files say how it ended); 1 when it could not start
-# (no rung file, no prompt, a prompt over 120000 bytes); 64 on usage.
+# Each rung writes DIR/gemini_<MODE>_p<N>_c<C>_a<A>_<model>.{part,err,start,state}: agy's stream
+# goes to .part. agy_stream.py's completion rule decides the end: a done run writes the answer to
+# .txt and keeps the stream as .stream; any other is set aside as .partial. .state is done,
+# cut-off, failed or unavailable. It downshifts only when stderr names an availability error and
+# a probe of that rung (preflight.sh) confirms it.
+#
+# Exit 0 after the loop ran (the .state files say how it ended); 1 when it could not start (no
+# rung file, no prompt, a prompt it cannot send, a request over 120000 bytes); 64 on usage.
 
 set -uo pipefail
 
-usage() { echo "usage: gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A" >&2; exit 64; }
+usage() { echo "usage: gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A [--timeout S]" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
-DIR="" MODE="" N="" CHUNK="" ATTEMPT=""
+DIR="" MODE="" N="" CHUNK="" ATTEMPT="" TIMEOUT=1560
 while [ $# -gt 0 ]; do
   case "$1" in
     --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
@@ -23,6 +29,7 @@ while [ $# -gt 0 ]; do
     --pass) val "${2-}"; N="$2"; shift 2 ;;
     --chunk) val "${2-}"; CHUNK="$2"; shift 2 ;;
     --attempt) val "${2-}"; ATTEMPT="$2"; shift 2 ;;
+    --timeout) val "${2-}"; TIMEOUT="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
@@ -30,6 +37,7 @@ done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] || usage
 # These go into file names, so they are plain words.
 case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
+case "$TIMEOUT" in *[!0-9]*|0*) usage ;; esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
 rm -f -- "$DIR"/gemini_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
   || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
@@ -47,36 +55,60 @@ set -f   # the rungs are split on spaces, never globbed
 RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^gemini //p')"
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
 
-PROMPT="$(cat "$DIR/gemini_prompt_p${N}_c${CHUNK}.txt" 2>/dev/null)" && [ -n "$PROMPT" ] \
-  || { echo "no prompt for this chunk — not run"; exit 1; }
-# agy cuts a longer prompt short and still exits 0, so measure what is sent, in bytes. wc
-# ends the pipeline, so its status is the one checked: a count from a failed wc is not used.
-SIZE="$(printf '%s' "$PROMPT" | wc -c)" || SIZE=""
-SIZE="${SIZE//[[:space:]]/}"
-case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the prompt — not run"; exit 1 ;; esac
-[ "$SIZE" -le 120000 ] || { echo "prompt over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
+here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+for f in agy_stream.py deadline.py preflight.sh; do
+  [ -f "$here/$f" ] || { echo "refused: $f is not beside gemini-loop.sh in $here"; exit 1; }
+done
+# A native program reads a Windows path; Git Bash's own paths mean nothing to it.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+stream_py() { MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/agy_stream.py")" "$@"; }
+
+PROMPT_FILE="$DIR/gemini_prompt_p${N}_c${CHUNK}.txt"
+[ -s "$PROMPT_FILE" ] || { echo "no prompt for this chunk — not run"; exit 1; }
+BASE="$DIR/gemini_${MODE}_p${N}_c${CHUNK}_a${ATTEMPT}"
+REQUEST="${BASE}_request.json"; SETTINGS="${BASE}_settings.json"
+# The request is built once, and its size is the exact count of bytes agy reads.
+SIZE="$(stream_py request "$(native "$PROMPT_FILE")" "$(native "$REQUEST")")" \
+  || { echo "${SIZE:-cannot build the request} — not run"; exit 1; }
+case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the request — not run"; exit 1 ;; esac
+[ "$SIZE" -le 120000 ] || { echo "request over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
+stream_py settings "$(native "$SETTINGS")" || { echo "cannot write the deny-all settings — not run"; exit 1; }
+PRINT="$TIMEOUT"; [ "$TIMEOUT" -le 120 ] || PRINT=$((TIMEOUT - 60))   # agy returns before the bound
 
 for m in $RUNGS; do
-  OUT="$DIR/gemini_${MODE}_p${N}_c${CHUNK}_a${ATTEMPT}_$m.txt"
+  OUT="${BASE}_$m.txt"
   PART="${OUT%.txt}.part"; ERR="${OUT%.txt}.err"; STATE="${OUT%.txt}.state"
-  rm -f -- "$OUT" "$PART" "${OUT%.txt}.partial" "$ERR" "$STATE" "${OUT%.txt}.start"   # never inherit a previous attempt
+  rm -f -- "$OUT" "$PART" "${OUT%.txt}.partial" "${OUT%.txt}.stream" "$ERR" "$STATE" "${OUT%.txt}.start"   # never inherit a previous attempt
   # An id with an effort suffix carries its effort; a suffix-less one is told high.
   case "$m" in *-high|*-xhigh|*-max|*-medium) EFFORT_FLAG=() ;; *) EFFORT_FLAG=(--effort high) ;; esac
   rc=0
   date +%s > "${OUT%.txt}.start"   # progress.sh dates the attempt from this, not from stderr
-  agy -p "$PROMPT" --model "$m" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} --print-timeout 25m > "$PART" 2> "$ERR" || rc=$?
-  if [ "$rc" = 0 ] && [ -s "$PART" ]; then
-    # agy's own cut-off notice, not any line that mentions the print timeout.
-    cut=0; grep -q '^\[agy\] print timeout after .*returning partial output' "$ERR" || cut=$?   # 0 cut off, 1 finished, 2 unreadable
-    if [ "$cut" = 1 ]; then mv "$PART" "$OUT"; echo done > "$STATE"; break; fi
-    # The state goes first, so the set-aside answer is never seen without it.
-    if [ "$cut" = 0 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
-    mv "$PART" "${OUT%.txt}.partial"   # a cut-off answer is not coverage
-    echo "$m: incomplete answer (print timeout or unreadable stderr) — the pair is Failed; classify per Failure handling"; break
+  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/deadline.py")" "$TIMEOUT" agy \
+    --input-format stream-json --output-format stream-json --model "$m" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} \
+    --settings "$(native "$SETTINGS")" --print-timeout "${PRINT}s" < "$REQUEST" > "$PART" 2> "$ERR" || rc=$?
+  if [ "$rc" = 124 ]; then
+    # The state goes first, so a set-aside answer is never seen without it.
+    echo cut-off > "$STATE"; mv "$PART" "${OUT%.txt}.partial"
+    echo "$m: no answer within ${TIMEOUT}s — the pair is Failed; classify per Failure handling"; break
   fi
-  if grep -qiE 'not supported|unknown model|is not available|entitle' "$ERR"; then
-    rm -f "$PART"; echo unavailable > "$STATE"
-    echo "unavailable: $m — trying the next rung"; continue
+  if [ "$rc" = 0 ] && [ -s "$PART" ]; then
+    vrc=0; VERDICT="$(stream_py verdict "$(native "$PART")" "$(native "$ERR")" "$(native "$OUT")")" || vrc=$?
+    if [ "$vrc" = 0 ]; then mv "$PART" "${OUT%.txt}.stream"; echo done > "$STATE"; break; fi
+    if [ "$vrc" = 2 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
+    rm -f -- "$OUT"; mv "$PART" "${OUT%.txt}.partial"   # an incomplete answer is not coverage
+    echo "$m: incomplete answer (${VERDICT:-no verdict}) — the pair is Failed; classify per Failure handling"; break
+  fi
+  if grep -iE 'not supported|unknown model|is not available|entitle' "$ERR" >/dev/null; then
+    # stderr can quote a refusal from the material under review, so a probe of this rung confirms it.
+    CONFIRMED=""
+    while read -r who model result; do
+      if [ "$who" = gemini ] && [ "$model" = "$m" ]; then CONFIRMED="$result"; fi
+    done <<< "$(bash "$here/preflight.sh" --scratchpad "$DIR" --gemini-model "$m" --timeout 120 2>&1 || true)"
+    case "$CONFIRMED" in
+      UNAVAILABLE*) rm -f -- "$PART"; echo unavailable > "$STATE"; echo "unavailable: $m — trying the next rung"; continue ;;
+    esac
+    echo failed > "$STATE"; mv "$PART" "${OUT%.txt}.partial"
+    echo "$m failed, and a probe did not confirm it unavailable (${CONFIRMED:-the probe gave no gemini row}) — classify per Failure handling"; break
   fi
   echo failed > "$STATE"
   mv "$PART" "${OUT%.txt}.partial"     # kept, even empty, so the failed attempt stays visible

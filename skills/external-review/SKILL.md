@@ -181,7 +181,12 @@ not start.
   line against the individual invocation files, not against one name per reviewer.
 - **Number the output files by pass.** `phase-workflow` §3 step 7 cites these paths and byte counts as the evidence step 5 ran. One reused filename lets pass 1's output stand in for a pass 2 that never happened.
 
-**Gemini (`agy -p`) is one-shot print mode — it cannot prompt for tool permissions.** Any prompt asking it to "review this repository" gets its tool calls auto-denied and fails. **Always inline the material in the prompt** and state: *"REVIEW ONLY: do not attempt to use any tools; answer purely from the text below."*
+**Gemini (`agy`) runs one-shot, with every tool denied.** The loop sends the prompt on stdin as a
+stream-json request, never as an argument, so its size is not bounded by the command line (about
+32 KB on Windows), and starts each session with settings that deny every tool; `agy_stream.py`,
+beside this file, builds both. A prompt asking it to "review this repository" therefore gets
+nothing. **Always inline the material in the prompt** and state: *"REVIEW ONLY: do not attempt
+to use any tools; answer purely from the text below."*
 
 ```bash
 bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/gemini-loop.sh" \
@@ -189,19 +194,27 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/gemini-loo
 ```
 
 It reads `<scratchpad>/gemini_prompt_p<n>_c<chunk>.txt` and the Gemini rungs, and exits 0 once
-the loop ran or 1 when it could not start: no rung file, no prompt, or a prompt over 120000 bytes.
+the loop ran or 1 when it could not start: no rung file, no prompt, a prompt that is not UTF-8
+or holds only whitespace, or a request over 120000 bytes. Each run is bounded by `deadline.py`
+at 26 minutes (`--timeout` changes it), and `agy`'s own print timeout is a minute shorter.
 
 - Build each chunk's prompt in its own file (rubric + inlined material), named by pass and
-  chunk, so a retry or a parallel run cannot answer another chunk's material. Use the print
-  timeout in the invocation above.
+  chunk, so a retry or a parallel run cannot answer another chunk's material.
+- **One completion rule**, in `agy_stream.py` and shared with the probe: `agy` exits 0 inside
+  the bound; every line of its stream is JSON; exactly one `result` arrives, last, with status
+  `SUCCESS` and an answer that is more than whitespace; stderr carries no cut-off notice; and no
+  tool step reached `DONE`. A tool the settings refused ends in `ERROR` and does not count.
 - **Each attempt leaves its start and its end.** The loop writes `.start` (the attempt's
   epoch) and `.state` (`done`, `cut-off`, `failed` or `unavailable`) beside the output, and
   `progress.sh` reports from them.
-- **Only a finished answer gets the output name.** `agy` streams its answer, so the loop writes
-  to `.part` and renames it when the run ends well; until then `progress.sh` reports the run as
-  running. On a print timeout `agy` exits 0 and returns the partial answer, saying so only on
-  stderr; that answer, and any answer from a failed run, is set aside as `.partial`, so the
-  pair stays uncovered.
+- **Only a finished answer gets the output name.** `agy` streams its events into `.part`; until
+  the run ends, `progress.sh` reports it as running. A run that meets the completion rule writes
+  its answer to `.txt` and keeps the stream as `.stream`. On a print timeout `agy` exits 0 and
+  returns a partial answer, saying so only on stderr; that stream, and any from a run that fails
+  the rule, is set aside as `.partial`, so the pair stays uncovered.
+- **It downshifts only on a confirmed availability error.** stderr can quote a refusal from the
+  material under review, so a refusal phrase there leads to a `preflight.sh` probe of the same
+  rung, and only its `UNAVAILABLE` moves the loop to the next one.
 - **Pass `--effort` only for a suffix-less id.** An id with a suffix carries its effort
   (`gemini-4-neon-xhigh`), and `agy` refuses a second one:
   `--model gemini-4-neon-xhigh conflicts with --effort=high`. A suffix-less id gets
@@ -468,15 +481,15 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/capture.sh
 Same outputs, same exclusions, same symlink, binary and read-failure handling as `phase`. One
 capture procedure serves every mode; none rolls its own.
 
-**Measure before sending and chunk large bundles.** Keep each complete prompt, with its rubric
-and repeated context, at **120,000 bytes** or less; the Gemini loop refuses a larger one, since
-`agy` cuts it short without an error. `gemini-loop.sh` gives `agy` its print timeout itself. A timeout
-can leave no answer.
+**Measure before sending and chunk large bundles.** Keep each request, the prompt with its rubric
+and repeated context once encoded, at **120,000 bytes** or less; the Gemini loop refuses a larger
+one, since `agy` cuts it short without an error. JSON escaping makes the request larger than the
+prompt file, so measure the request, as the loop does. A timeout can leave no answer.
 
 ```bash
-# What the loop sends: the capture drops trailing newlines, so measure it, not the file.
-PROMPT="$(cat "<scratchpad>/gemini_prompt_p<n>_c<chunk>.txt")" && [ -n "$PROMPT" ] \
-  && printf '%s' "$PROMPT" | wc -c || echo "cannot read or measure the prompt"   # split if over 120000
+# Prints the bytes the loop would send; split the chunk if it is over 120000.
+python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/agy_stream.py" request \
+  "<scratchpad>/gemini_prompt_p<n>_c<chunk>.txt" "<scratchpad>/gemini_size_p<n>_c<chunk>.json"
 ```
 
 **Split on a seam, and repeat the shared context in every chunk.** Cross-file contradiction is the main thing a review of prose is for, and chunking is exactly what hides it — so the files every other file must agree with (the project instructions file, `AGENTS.md` or `CLAUDE.md`, then `README.md` and `docs/ARCHITECTURE.md`) go into *each* chunk, and each prompt says which chunk it is and that the others cover the rest, so nothing is reported missing merely because it is elsewhere.

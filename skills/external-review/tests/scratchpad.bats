@@ -164,7 +164,9 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
 @test "preflight keeps its temporary files inside the scratchpad" {
   # Fails if preflight makes its temporary folder in the system temp folder: with that folder
   # unwritable it cannot probe at all.
-  printf '#!/usr/bin/env bash\nprintf "ready\\n"\n' > "$TEST_TMP/bin/agy"; chmod +x "$TEST_TMP/bin/agy"
+  # agy answers in stream-json: a recorded one-turn stream whose response is "ready".
+  printf '#!/usr/bin/env bash\ncat > /dev/null\ncat %q\n' "$ER/tests/fixtures/agy-stream/ready.ndjson" > "$TEST_TMP/bin/agy"
+  chmod +x "$TEST_TMP/bin/agy"
   # deadline.py runs native programs only: a launcher that runs the script above.
   python3 -I -X utf8 "$ER/tests/helpers/native-fakes.py" "$TEST_TMP/native" agy >/dev/null
   if windows; then FAKE_BASH="$(cygpath -w "$(command -v bash)")"; export FAKE_BASH; fi

@@ -236,7 +236,7 @@ baseline `phase` mode compares against.
   the phase lands — leaving a diagram that quietly describes the wrong phase. The plan text
   already says what is new. *(An s06 baseline volunteered this rule unprompted; a later one
   styled its three new modules with `classDef added`, so the mistake is live either way.)*
-- **The reviewers never see the diagram.** `agy -p` is text-only and told not to use tools, and
+- **The reviewers never see the diagram.** `agy` reads only the text it is sent and has every tool denied, and
   a scratchpad PNG is not in the repo for Codex either. The table travels; the diagram does not.
 - **Drift-check the generator, not the PNG.** Box and edge labels are string literals naming
   modules and files, so they drop into the existing identifier check. A PNG is opaque to it.

@@ -41,27 +41,31 @@ fake_codex_silent_zero() {
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/codex"; chmod +x "$BIN/codex"
 }
 
-fake_agy_ready() {
-  printf '#!/usr/bin/env bash\nprintf "ready\\n"\nexit 0\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+# fake_agy <body>: an agy that speaks stream-json, as the real one does with
+# --input-format/--output-format stream-json. The body runs as a function given agy's arguments;
+# it sees $PROMPT, the prompt the request on stdin carried, and $MODEL. What it prints becomes the
+# result's response (a stream it prints passes through), and its return is agy's exit status. A
+# failure that prints nothing writes no stream.
+fake_agy() {
+  {
+    printf '#!/usr/bin/env bash\nH=%q\n' "$BATS_TEST_DIRNAME/helpers"
+    printf '%s\n' 'MODEL=""; prev=""; for a; do [ "$prev" = --model ] && MODEL="$a"; prev="$a"; done' \
+      'PROMPT="$(python3 -I -X utf8 "$H/agy-fake.py" prompt)"'
+    printf 'f() { %s\n}\n' "$1"
+    printf '%s\n' 'ANSWER="$(f "$@")"; rc=$?' \
+      'if [ -n "$ANSWER" ] || [ "$rc" = 0 ]; then printf "%s\n" "$ANSWER" | python3 -I -X utf8 "$H/agy-fake.py" emit; fi' \
+      'exit "$rc"'
+  } > "$BIN/agy"
+  chmod +x "$BIN/agy"
 }
+
+fake_agy_ready() { fake_agy 'echo ready;'; }
 
 fake_agy_quota() {
-  cat > "$BIN/agy" <<'EOF'
-#!/usr/bin/env bash
-echo "error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 110h19m32s." >&2
-exit 1
-EOF
-  chmod +x "$BIN/agy"
+  fake_agy 'echo "error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 110h19m32s." >&2; return 1;'
 }
 
-fake_agy_unavailable() {
-  cat > "$BIN/agy" <<'EOF'
-#!/usr/bin/env bash
-echo "error: model is not available for your account" >&2
-exit 1
-EOF
-  chmod +x "$BIN/agy"
-}
+fake_agy_unavailable() { fake_agy 'echo "error: model is not available for your account" >&2; return 1;'; }
 
 @test "both reviewers ready: reports both and exits 0" {
   fake_codex_ready; fake_agy_ready
@@ -139,12 +143,7 @@ EOF
   # stderr. The three silent-zero causes demand different responses — retry,
   # wait for a reset, or downshift — so the probe must say which it saw.
   fake_codex_ready
-  cat > "$BIN/agy" <<'EOF'
-#!/usr/bin/env bash
-echo "[agy] print timeout after 2m0s with turn in progress; returning partial output" >&2
-exit 0
-EOF
-  chmod +x "$BIN/agy"
+  fake_agy 'echo "[agy] print timeout after 2m0s with turn in progress; returning partial output" >&2; return 0;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"TIMEOUT"* ]] || false
   [[ "$output" != *"gemini"*"QUOTA"* ]] || false
@@ -155,12 +154,7 @@ EOF
   # Red while a silent zero is classified without reading stderr: the reason is
   # there, and 'wait 110 hours' is a different answer from 'retry'.
   fake_codex_ready
-  cat > "$BIN/agy" <<'EOF'
-#!/usr/bin/env bash
-echo "error: Individual quota reached. Resets in 110h19m32s." >&2
-exit 0
-EOF
-  chmod +x "$BIN/agy"
+  fake_agy 'echo "error: Individual quota reached. Resets in 110h19m32s." >&2; return 0;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"QUOTA"* ]] || false
   [[ "$output" == *"110h19m32s"* ]]
@@ -175,8 +169,7 @@ EOF
 
 @test "nonempty timeout output never reports readiness" {
   fake_codex_ready
-  printf '#!/bin/sh\necho ready\necho "print timeout: turn in progress" >&2\n' > "$BIN/agy"
-  chmod +x "$BIN/agy"
+  fake_agy 'echo ready; echo "print timeout: turn in progress" >&2;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"TIMEOUT"* ]] || false
   [[ "$output" != *"gemini"*"READY"* ]]
@@ -184,8 +177,7 @@ EOF
 
 @test "unexpected nonempty answer is not the readiness token" {
   fake_codex_ready
-  printf '#!/bin/sh\necho thinking\n' > "$BIN/agy"
-  chmod +x "$BIN/agy"
+  fake_agy 'echo thinking;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$output" == *"gemini"*"NO ANSWER"* ]]
 }
@@ -429,11 +421,12 @@ SH
   [ ! -s "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ]
 }
 
-# gemini_loop <agy body> [chunk] [rungs]: gemini-loop.sh with agy faked on PATH (the body sees
-# agy's arguments as $1..), pass 1, writing into $TEST_TMP. The rungs default to two.
+# gemini_loop <agy body> [chunk] [rungs]: gemini-loop.sh with agy faked on PATH (fake_agy: the
+# body sees agy's arguments, $PROMPT and $MODEL), pass 1, writing into $TEST_TMP. The rungs
+# default to two.
 gemini_loop() {
   printf 'codex \ngemini %s\n' "${3:-gemini-4-neon-high gemini-4-argon-high}" > "$TEST_TMP/rungs"
-  printf '#!/usr/bin/env bash\nf() { %s }\nf "$@"\n' "$1" > "$BIN/agy"; chmod +x "$BIN/agy"
+  fake_agy "$1"
   printf 'bash "%s" --scratchpad "%s" --mode phase --pass 1 --chunk %s --attempt 1\n' \
     "$BATS_TEST_DIRNAME/../gemini-loop.sh" "$TEST_TMP" "${2:-1}" > "$TEST_TMP/gemini.sh"
 }
@@ -459,7 +452,7 @@ gemini_loop() {
   # Fails if the loop reads a prompt other than this chunk's file.
   printf 'CHUNK-ONE' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   printf 'SHARED' > "$TEST_TMP/gemini_prompt_p1.txt"
-  gemini_loop 'printf "%s" "$2" > "$TEST_TMP/seen"; echo "No findings.";'
+  gemini_loop 'printf "%s" "$PROMPT" > "$TEST_TMP/seen"; echo "No findings.";'
   run bash "$TEST_TMP/gemini.sh"
   [ "$(cat "$TEST_TMP/seen")" = "CHUNK-ONE" ]
 }
@@ -475,11 +468,11 @@ gemini_loop() {
 @test "the documented Gemini loop runs a suffix-less id at high, and a suffixed one as named" {
   # Fails if a suffix-less id runs at agy's default effort, or a suffixed id gets a second effort.
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$MODEL"; echo "No findings.";' 1 gemini-4-neon
   run bash "$TEST_TMP/gemini.sh"
   grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon" || false
   grep -qx -- 'high' "$TEST_TMP/args-gemini-4-neon" || false
-  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon-xhigh
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$MODEL"; echo "No findings.";' 1 gemini-4-neon-xhigh
   run bash "$TEST_TMP/gemini.sh"
   [ -e "$TEST_TMP/args-gemini-4-neon-xhigh" ] || false   # it ran
   ! grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon-xhigh" || false
@@ -513,7 +506,7 @@ gemini_loop() {
 @test "the documented Gemini loop leaves nothing behind for an unavailable rung" {
   # Fails if a rung that downshifted on availability leaves a .partial beside the next rung's answer.
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'if [ "$4" = gemini-4-neon-high ]; then echo "x"; echo "model is not supported" >&2; return 1; fi; echo "No findings.";'
+  gemini_loop 'if [ "$MODEL" = gemini-4-neon-high ]; then echo "x"; echo "model is not supported" >&2; return 1; fi; echo "No findings.";'
   run bash "$TEST_TMP/gemini.sh"
   [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.partial" ] || false
   [ -s "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-argon-high.txt" ]
@@ -524,7 +517,7 @@ gemini_loop() {
   printf 'CHUNK-ONE' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   printf 'CHUNK-TWO' > "$TEST_TMP/gemini_prompt_p1_c2.txt"
   # Only the <chunk> placeholder becomes 2, so a chunk number fixed in the fence stays wrong.
-  gemini_loop 'printf "%s" "$2" > "$TEST_TMP/seen"; echo "No findings.";' 2
+  gemini_loop 'printf "%s" "$PROMPT" > "$TEST_TMP/seen"; echo "No findings.";' 2
   run bash "$TEST_TMP/gemini.sh"
   [ "$(cat "$TEST_TMP/seen")" = "CHUNK-TWO" ]
 }
@@ -558,7 +551,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
 @test "the documented Gemini loop gives a -max id no second effort" {
   # Fails if -max is not read as an effort suffix, so the loop adds --effort high to it (F-131).
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$4"; echo "No findings.";' 1 gemini-4-neon-max
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/args-$MODEL"; echo "No findings.";' 1 gemini-4-neon-max
   run bash "$TEST_TMP/gemini.sh"
   [ -e "$TEST_TMP/args-gemini-4-neon-max" ] || false
   ! grep -qx -- '--effort' "$TEST_TMP/args-gemini-4-neon-max"
@@ -593,9 +586,10 @@ printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
 # gemini_rungs_in <shell...>: two rungs, the first unavailable.
 gemini_rungs_in() {
   printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  gemini_loop 'printf "%s\n" "$4" >> "$TEST_TMP/models"; if [ "$4" = gemini-4-neon-high ]; then echo "model is not supported" >&2; return 1; fi; echo "No findings.";'
+  gemini_loop 'printf "%s\n" "$MODEL" >> "$TEST_TMP/models"; if [ "$MODEL" = gemini-4-neon-high ]; then echo "model is not supported" >&2; return 1; fi; echo "No findings.";'
   run "$@" "$TEST_TMP/gemini.sh"
-  [ "$(cat "$TEST_TMP/models")" = "$(printf 'gemini-4-neon-high\ngemini-4-argon-high')" ]
+  # uniq: the probe that confirms the first rung unavailable runs it a second time.
+  [ "$(uniq "$TEST_TMP/models")" = "$(printf 'gemini-4-neon-high\ngemini-4-argon-high')" ]
 }
 
 @test "bash: the documented Gemini loop tries each rung in turn" {
@@ -649,7 +643,7 @@ probe_args_in() {
 @test "a ready answer with an incidental timeout note on stderr is READY" {
   # Fails if any "timed out" on stderr overrides a probe that answered (KI-43).
   fake_codex_ready
-  printf '#!/bin/sh\necho ready\necho "request timed out, retrying" >&2\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+  fake_agy 'echo ready; echo "request timed out, retrying" >&2;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *READY* ]]
 }
@@ -659,7 +653,7 @@ probe_args_in() {
   local msg
   fake_codex_ready
   for msg in "print timeout: turn in progress" "[agy] print timeout after 2m0s with turn in progress; returning partial output" "probe timeout"; do
-    printf '#!/bin/sh\necho ready\necho "%s" >&2\n' "$msg" > "$BIN/agy"; chmod +x "$BIN/agy"
+    fake_agy "echo ready; echo '$msg' >&2;"
     run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
     [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *TIMEOUT* ]] || false
   done
@@ -733,7 +727,7 @@ probe_args_in() {
 @test "a ready answer beside agy's print timeout setting is READY" {
   # Fails if a line that only announces the print timeout is taken for a cut-off.
   fake_codex_ready
-  printf '#!/bin/sh\necho ready\necho "[agy] print timeout set to 120s" >&2\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+  fake_agy 'echo ready; echo "[agy] print timeout set to 120s" >&2;'
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [[ "$(printf '%s\n' "$output" | grep '^gemini')" == *READY* ]]
 }
@@ -767,37 +761,26 @@ probe_args_in() {
   [ ! -e "$TEST_TMP/AGY-RAN" ]
 }
 
-@test "the documented Gemini loop measures the prompt it sends, not a second read of the file" {
-  # Fails if the size check reads the file again instead of the captured prompt: here the file is
-  # over the limit only by trailing newlines the capture drops (pass 3, Codex 13).
-  { head -c 119990 /dev/zero | tr '\0' 'x'; head -c 20 /dev/zero | tr '\0' '\n'; } > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+@test "the documented Gemini loop measures the request it sends, not the prompt file" {
+  # Fails if the size guard counts the prompt's bytes rather than the request's: 60,000 quote
+  # marks are 60,000 bytes of prompt and over 120,000 once JSON escapes each one.
+  head -c 60000 /dev/zero | tr '\0' '"' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
   run bash "$TEST_TMP/gemini.sh"
-  [ -e "$TEST_TMP/AGY-RAN" ]
+  [ ! -e "$TEST_TMP/AGY-RAN" ] || false
+  [[ "$output" == *"split the chunk"* ]]
 }
 
-@test "the documented Gemini loop does not send a prompt it could not measure" {
-  # Fails if a failed byte count reads as 0, which zsh's [ accepts, so an oversized prompt
-  # reaches agy (pass 4, Codex 8).
-  printf 'small prompt\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  mkdir -p "$TEST_TMP/failbin"
-  printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/failbin/wc" && chmod +x "$TEST_TMP/failbin/wc"
+@test "the documented Gemini loop does not send a prompt it cannot encode, or one with nothing in it" {
+  # Fails if a prompt that is not UTF-8, or holds only whitespace, still reaches agy.
+  printf 'caf\351\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
   gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
-  PATH="$TEST_TMP/failbin:$PATH" run bash "$TEST_TMP/gemini.sh"
-  [ ! -e "$TEST_TMP/AGY-RAN" ] || false
-  [[ "$output" == *"cannot measure the prompt"* ]]
-}
-
-@test "the documented Gemini loop does not trust a count from a failed counter" {
-  # Fails if a counter that prints digits and then fails is believed, because a later stage of
-  # the pipeline hides its status (pass 5, Codex 11, Gemini 8).
-  printf 'small prompt\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
-  mkdir -p "$TEST_TMP/failbin"
-  printf '#!/bin/sh\necho 5\nexit 1\n' > "$TEST_TMP/failbin/wc" && chmod +x "$TEST_TMP/failbin/wc"
-  gemini_loop 'touch "$TEST_TMP/AGY-RAN"; echo "No findings.";'
-  PATH="$TEST_TMP/failbin:$PATH" run bash "$TEST_TMP/gemini.sh"
-  [ ! -e "$TEST_TMP/AGY-RAN" ] || false
-  [[ "$output" == *"cannot measure the prompt"* ]]
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$status" -eq 1 ] && [[ "$output" == *"UTF-8"* ]] || { echo "$output"; false; }
+  printf ' \n\t\n' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$status" -eq 1 ] && [[ "$output" == *"whitespace"* ]] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/AGY-RAN" ]
 }
 
 @test "the documented Codex loop with an empty ladder needs no root" {
@@ -865,8 +848,7 @@ loop_fixture() {
   # Fails if the loop reads another pass's or chunk's prompt file than the one it is asked for.
   loop_fixture 'codex \ngemini g1-high\n'
   printf 'PASS-ONE\n' > "$SP/gemini_prompt_p1_c1.txt"; printf 'PASS-TWO-CHUNK-TWO\n' > "$SP/gemini_prompt_p2_c2.txt"
-  printf '#!/bin/sh\nfor a; do case "$prev" in -p) printf "%%s" "$a" > "%s/sent";; esac; prev="$a"; done\necho "No findings."\n' "$TEST_TMP" > "$BIN/agy"
-  chmod +x "$BIN/agy"
+  fake_agy 'printf "%s" "$PROMPT" > "$TEST_TMP/sent"; echo "No findings.";'
   run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 2 --chunk 2 --attempt 1
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/sent")" = "PASS-TWO-CHUNK-TWO" ]
@@ -907,4 +889,55 @@ loop_fixture() {
   [ "$(python3 -I -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$TEST_TMP/new pad")" = 0o700 ] || false
   run env -i PATH=/usr/bin:/bin bash "$BATS_TEST_DIRNAME/../discovery.sh" --help
   [ "$status" -eq 0 ] || false
+}
+
+# --- the Gemini prompt on stdin, with no tools (W-03, KI-159) ------------------------------
+
+@test "the Gemini loop sends a 50,000-byte prompt on stdin, with the deny-all settings" {
+  # Fails if the prompt reaches agy anywhere but stdin (an argument passes Windows' 32 KB command
+  # line), arrives changed, or the session runs without settings that deny every tool.
+  python3 -I -X utf8 -c 'import sys; open(sys.argv[1], "w", encoding="utf-8").write(("review é \"this\"\n" * 4000)[:50000] + "TAIL")' \
+    "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/argv"; printf "%s" "$PROMPT" > "$TEST_TMP/seen"; prev=""; for a; do [ "$prev" = --settings ] && cp "$a" "$TEST_TMP/settings"; prev="$a"; done; echo "No findings.";'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  cmp -s "$TEST_TMP/seen" "$TEST_TMP/gemini_prompt_p1_c1.txt" || { echo "the prompt differs"; false; }
+  ! grep -qF 'TAIL' "$TEST_TMP/argv" || false
+  grep -qx -- '--input-format' "$TEST_TMP/argv" && grep -qx -- '--output-format' "$TEST_TMP/argv" || false
+  python3 -I -X utf8 -c 'import json, sys; p = json.load(open(sys.argv[1]))["permissions"]; assert p["allow"] == [] and "command(*)" in p["deny"], p' \
+    "$TEST_TMP/settings"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt")" = "No findings." ]
+}
+
+@test "the Gemini loop does not count an answer from a session where a tool ran" {
+  # Fails if the loop keeps an answer whose stream shows a tool step that reached DONE.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop "cat '$BATS_TEST_DIRNAME/fixtures/agy-stream/tool-done.ndjson';"
+  run bash "$TEST_TMP/gemini.sh"
+  [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ] || false
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = failed ] || false
+  [[ "$output" == *"ran"* ]]
+}
+
+@test "the Gemini loop ends a run past its bound and records it cut off" {
+  # Fails if a hung agy holds the loop past deadline.py's bound, or the hang is not recorded.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'sleep 30;'
+  sed -i.bak 's/--attempt 1$/--attempt 1 --timeout 3/' "$TEST_TMP/gemini.sh"
+  local started=$SECONDS
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$((SECONDS - started))" -lt 15 ] || { echo "took $((SECONDS - started))s"; false; }
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = cut-off ] || false
+  [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ]
+}
+
+@test "the Gemini loop downshifts on an availability phrase only after a probe confirms it" {
+  # Fails if a refusal quoted on stderr (it can come from the material under review) moves the
+  # review to a weaker rung while the probe shows the rung answering.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'printf "%s\n" "$MODEL" >> "$TEST_TMP/models"; [ "$PROMPT" = "Reply with the single word: ready" ] && { echo ready; return 0; }; echo "the model is not supported" >&2; return 1;'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = failed ] || { echo "$output"; false; }
+  ! grep -qx gemini-4-argon-high "$TEST_TMP/models" || { cat "$TEST_TMP/models"; false; }
+  [[ "$output" == *"did not confirm"* ]]
 }
