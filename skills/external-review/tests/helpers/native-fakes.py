@@ -8,7 +8,10 @@ the suites' fakes are bash scripts. This builds a wheel by hand, with one consol
 name, installs it offline with pip into <folder>/venv, and copies each launcher into
 <folder>/bin: <name>.exe on Windows, a Python script on POSIX. Each launcher runs
 `$FAKE_BASH "$FAKE_BIN/<name>" args...` (FAKE_BASH defaults to bash) and exits with its
-status, so a test keeps writing its fakes as bash scripts in $FAKE_BIN. On Windows set
+status, so a test keeps writing its fakes as bash scripts in $FAKE_BIN. With FAKE_ARGS set,
+it first writes each argument it received, as <arg> on its own line, to that file: the hop from
+it to bash re-parses the command line by MSYS rules, so a test of how a native program receives
+its arguments reads that file. On Windows set
 FAKE_BASH to Git Bash's own bash.exe, since a bare `bash` can find WSL's in System32.
 
 The folder belongs in the suite's temporary folder, never inside Drive. POSIX could run the
@@ -27,6 +30,9 @@ import zipfile
 
 LAUNCHER = '''import os, subprocess, sys
 def main():
+    if os.environ.get("FAKE_ARGS"):   # the arguments exactly as this native program received them
+        with open(os.environ["FAKE_ARGS"], "w", encoding="utf-8", newline="\\n") as f:
+            f.writelines(f"<{a}>\\n" for a in sys.argv[1:])
     name = os.path.splitext(os.path.basename(sys.argv[0]))[0]
     script = os.path.join(os.environ["FAKE_BIN"], name)
     sys.exit(subprocess.run([os.environ.get("FAKE_BASH", "bash"), script, *sys.argv[1:]]).returncode)

@@ -93,13 +93,22 @@ def windows_sddl(path: str) -> str:
     return lines[1]
 
 
+def account_names(sid: str) -> set[str]:
+    """This account as SDDL may write it: its SID, or the alias SDDL uses for a built-in account
+    (LA for the local Administrator, RID 500, which is who a CI runner signs in as)."""
+    names = {sid}
+    if sid.startswith("S-1-5-21-"):
+        names |= {"500": {"LA"}, "501": {"LG"}}.get(sid.rsplit("-", 1)[1], set())
+    return names
+
+
 def check_windows(path: str, sid: str | None = None) -> None:
     attributes = os.lstat(path).st_file_attributes
     if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise Refused(f"{path} is a junction or link")
     if not attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
         raise Refused(f"{path} is not a folder")
-    allowed = WELL_KNOWN | {sid or windows_sid()}
+    allowed = WELL_KNOWN | account_names(sid or windows_sid())
     sddl = windows_sddl(path)
     owner = re.search(r"O:([^:()]+?)(?=[GDS]:|$)", sddl)
     if owner and owner.group(1) not in allowed - {"CO", "S-1-3-0", "OW", "S-1-3-4"}:

@@ -78,8 +78,8 @@ exit 0"
 @test "the child's arguments and exit status pass through unchanged" {
   # Fails if deadline.py re-quotes, splits or re-encodes an argument, or replaces the child's
   # exit status with its own.
-  fake 'for a in "$@"; do printf "<%s>\n" "$a"; done > "$TEST_TMP/args.txt"; exit 7'
-  run python3 -I -X utf8 "$DEADLINE" 30 fake "two words" "é" '"quoted"' ""
+  fake 'exit 7'
+  FAKE_ARGS="$TEST_TMP/args.txt" run python3 -I -X utf8 "$DEADLINE" 30 fake "two words" "é" '"quoted"' ""
   [ "$status" -eq 7 ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/args.txt")" = $'<two words>\n<é>\n<"quoted">\n<>' ] || { cat "$TEST_TMP/args.txt"; false; }
 }
