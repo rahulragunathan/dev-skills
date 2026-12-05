@@ -19,6 +19,9 @@ setup_file() {
 
 teardown_file() { [ -z "${NATIVE:-}" ] || rm -rf "$NATIVE"; }
 
+# native_path <path>: the path as a native program reads it (cygpath -m on Windows).
+native_path() { if [ -n "${NATIVE:-}" ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
 # install_fake <name>: make $BIN/<name> runnable, as the real CLI would be.
 install_fake() {
   chmod +x "$BIN/$1"
@@ -72,7 +75,9 @@ fake_codex_silent_zero() {
 # failure that prints nothing writes no stream.
 fake_agy() {
   {
-    printf '#!/usr/bin/env bash\nH=%q\n' "$BATS_TEST_DIRNAME/helpers"
+    # Native: deadline.py runs agy under MSYS_NO_PATHCONV, which the fake inherits, so a Git Bash
+    # path handed to python3 inside it would reach Windows Python unconverted.
+    printf '#!/usr/bin/env bash\nH=%q\n' "$(native_path "$BATS_TEST_DIRNAME/helpers")"
     printf '%s\n' 'MODEL=""; prev=""; for a; do [ "$prev" = --model ] && MODEL="$a"; prev="$a"; done' \
       'PROMPT="$(python3 -I -X utf8 "$H/agy-fake.py" prompt)"'
     printf 'f() { %s\n}\n' "$1"
