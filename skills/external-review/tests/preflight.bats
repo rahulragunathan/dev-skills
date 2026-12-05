@@ -7,6 +7,24 @@
 # time, that the Gemini account was out of quota for another 110 hours. The
 # probe exists so that costs one call instead of thirteen.
 
+bats_require_minimum_version 1.5.0
+
+# deadline.py runs native programs only, so on Windows each fake also gets a console-script .exe
+# (helpers/native-fakes.py) that runs the bash script in $BIN under Git Bash. Built once per file.
+setup_file() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  export NATIVE="$(mktemp -d)"
+  python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/native-fakes.py" "$NATIVE/fakes" agy codex >/dev/null
+}
+
+teardown_file() { [ -z "${NATIVE:-}" ] || rm -rf "$NATIVE"; }
+
+# install_fake <name>: make $BIN/<name> runnable, as the real CLI would be.
+install_fake() {
+  chmod +x "$BIN/$1"
+  [ -z "${NATIVE:-}" ] || cp "$NATIVE/fakes/bin/$1.exe" "$BIN/$1.exe"
+}
+
 setup() {
   unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   export TEST_TMP="$(mktemp -d)"
@@ -17,7 +35,13 @@ setup() {
   # Replace PATH rather than prepend to it. Prepending leaves the real codex and
   # agy reachable, so a test for a missing CLI reaches the network instead — the
   # fixture then stops carrying the property under test.
+  local python_dir; python_dir="$(dirname "$(command -v python3)")"
   export PATH="$BIN:/usr/bin:/bin"
+  if [ -n "${NATIVE:-}" ]; then
+    # Windows: python3 lives outside /usr/bin, and the native fakes run their script from $BIN.
+    PATH="$PATH:$python_dir"
+    export FAKE_BIN="$BIN" FAKE_BASH="$(cygpath -w /usr/bin/bash)"
+  fi
 }
 
 teardown() { cd /; [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"; }
@@ -33,12 +57,12 @@ out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { out="$2"; shift; }; shift; d
 [ -n "$out" ] && printf 'ready\n' > "$out"
 exit 0
 EOF
-  chmod +x "$BIN/codex"
+  install_fake codex
 }
 
 fake_codex_silent_zero() {
   # The documented trap: exits 0 and writes no -o file.
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/codex"; chmod +x "$BIN/codex"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/codex"; install_fake codex
 }
 
 # fake_agy <body>: an agy that speaks stream-json, as the real one does with
@@ -56,7 +80,7 @@ fake_agy() {
       'if [ -n "$ANSWER" ] || [ "$rc" = 0 ]; then printf "%s\n" "$ANSWER" | python3 -I -X utf8 "$H/agy-fake.py" emit; fi' \
       'exit "$rc"'
   } > "$BIN/agy"
-  chmod +x "$BIN/agy"
+  install_fake agy
 }
 
 fake_agy_ready() { fake_agy 'echo ready;'; }
@@ -108,7 +132,7 @@ fake_agy_unavailable() { fake_agy 'echo "error: model is not available for your 
 
 @test "no reviewer able to answer is exit 1" {
   fake_agy_quota
-  printf '#!/usr/bin/env bash\necho "error: quota" >&2\nexit 1\n' > "$BIN/codex"; chmod +x "$BIN/codex"
+  printf '#!/usr/bin/env bash\necho "error: quota" >&2\nexit 1\n' > "$BIN/codex"; install_fake codex
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 1 ]
 }
@@ -185,7 +209,7 @@ fake_agy_unavailable() { fake_agy 'echo "error: model is not available for your 
 @test "codex deadline kills the process group and still probes Gemini" {
   fake_agy_ready
   printf '#!/bin/sh\nsleep 20 &\necho $! > "%s"\nwait\n' "$TEST_TMP/child" > "$BIN/codex"
-  chmod +x "$BIN/codex"
+  install_fake codex
   local started=$SECONDS
   PREFLIGHT_TIMEOUT=1 run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
   [ "$status" -eq 0 ]
@@ -208,7 +232,7 @@ echo "$model" >> "$TEST_TMP/models"
 [ "$model" = unavailable ] && { echo 'model is not available' >&2; exit 1; }
 echo ready > "$out"
 SH
-  chmod +x "$BIN/codex"
+  install_fake codex
   run preflight --root "$TEST_TMP" --codex-model unavailable --codex-model discovered --gemini-model selected
   [[ "$output" == *"codex"*"discovered"*"READY"* ]] || false
   [ "$(cat "$TEST_TMP/models")" = $'unavailable\ndiscovered' ]
@@ -249,7 +273,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 #!/bin/bash
 printf '%s\n' "$@" > "$TEST_TMP/failure-probe-args"
 SH
-  chmod +x "$BIN/codex"
+  install_fake codex
   python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
 import pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
@@ -380,7 +404,7 @@ discovery_script() {
   fake_ladder "$er/codex-ladder.py" "f() { $1 }; f \"\$@\"" 1
   fake_ladder "$er/gemini-ladder.py" "f() { $2 }; f \"\$@\"" 0
   printf '#!/usr/bin/env bash\n[ "$1" = models ] || exit 2\nf() { %s }\nf\n' "${3:-echo gemini-4-neon-high;}" > "$BIN/agy"
-  chmod +x "$BIN/agy"
+  install_fake agy
   cat > "$TEST_TMP/discover.sh" <<SH
 EFFORT=high
 bash "$er/discovery.sh" --scratchpad "$TEST_TMP/sp" --effort "\$EFFORT" || exit \$?
@@ -533,7 +557,7 @@ gemini_loop() {
 printf '%s\n' "$@" > "$TEST_TMP/codex-args"
 while [ "$1" != -o ]; do shift; done; echo ready > "$2"
 SH
-  chmod +x "$BIN/codex"
+  install_fake codex
   run preflight --codex-model m:high --gemini-model g --root "$TEST_TMP/root"
   grep -qx -- '-C' "$TEST_TMP/codex-args" || false
   grep -qxF -- "$TEST_TMP/root" "$TEST_TMP/codex-args"
@@ -565,7 +589,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/agy-args"\
   mkdir -p "$TEST_TMP/home/.codex"
   printf '{"models":[{"slug":"gpt-6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"high"},{"effort":"xhigh"}]}]}' \
     > "$TEST_TMP/home/.codex/models_cache.json"
-  printf '#!/bin/sh\nprintf "%%s\\n" gemini-4-neon-high gemini-4-neon-xhigh\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+  printf '#!/bin/sh\nprintf "%%s\\n" gemini-4-neon-high gemini-4-neon-xhigh\n' > "$BIN/agy"; install_fake agy
   HOME="$TEST_TMP/home" run bash "$BATS_TEST_DIRNAME/../discovery.sh" --scratchpad "$TEST_TMP/sp" --effort xhigh
   [ "$status" -eq 0 ] || false
   [ "$(cat "$TEST_TMP/sp/rungs")" = "$(printf 'codex gpt-6-sol:xhigh\ngemini gemini-4-neon-xhigh')" ]
@@ -749,7 +773,7 @@ probe_args_in() {
   # Fails if the loop runs Codex with no root, in whatever folder the shell is in (Gemini 13).
   printf 'codex m1:high\ngemini \n' > "$TEST_TMP/rungs"
   printf 'prompt' > "$TEST_TMP/prompt.txt"
-  printf '#!/usr/bin/env bash\ntouch "%s/CODEX-RAN"\n' "$TEST_TMP" > "$BIN/codex"; chmod +x "$BIN/codex"
+  printf '#!/usr/bin/env bash\ntouch "%s/CODEX-RAN"\n' "$TEST_TMP" > "$BIN/codex"; install_fake codex
   run bash "$BATS_TEST_DIRNAME/../codex-loop.sh" --scratchpad "$TEST_TMP" --mode phase --pass 1 --chunk 1 --attempt 1 --prompt-file "$TEST_TMP/prompt.txt"
   [ "$status" -ne 0 ] || false
   [ ! -e "$TEST_TMP/CODEX-RAN" ]
@@ -818,7 +842,7 @@ loop_fixture() {
   # Fails if the prompt goes into codex's argument list, where a long one exceeds the OS limit.
   loop_fixture 'codex m1:high\ngemini \n'
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/argv"; cat > "%s/stdin"\nfor a; do case "$prev" in -o) echo "No findings." > "$a";; esac; prev="$a"; done\n' "$TEST_TMP" "$TEST_TMP" > "$BIN/codex"
-  chmod +x "$BIN/codex"
+  install_fake codex
   run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
     --attempt 1 --prompt-file "$SP/codex_prompt.txt"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -829,7 +853,7 @@ loop_fixture() {
 @test "the loops and the probe refuse a rung that is not a model name, and an incomplete rung file" {
   # Fails if any of the three readers lets a rung with a glob, a slash or a leading dash reach a
   # file name or a CLI, or reads a rung file missing a reviewer's line as an empty ladder.
-  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; install_fake "$t"; done
   mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$BATS_TEST_DIRNAME/../rungs.py" "$TEST_TMP/er/"
   printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$TEST_TMP/er/preflight.sh"
   cd "$TEST_TMP"; touch m1   # a glob rung m* would expand to this name
@@ -884,7 +908,7 @@ loop_fixture() {
   run bash "$BATS_TEST_DIRNAME/../discovery.sh" --scratchpad "$TEST_TMP/new pad" --effort bogus
   [ "$status" -eq 64 ] || false
   [ ! -e "$TEST_TMP/new pad" ]
-  printf '#!/bin/sh\nexit 1\n' > "$BIN/agy"; chmod +x "$BIN/agy"
+  printf '#!/bin/sh\nexit 1\n' > "$BIN/agy"; install_fake agy
   run bash -c 'umask 022; exec bash "$0" --scratchpad "$1" --codex-cache "$2"' \
     "$BATS_TEST_DIRNAME/../discovery.sh" "$TEST_TMP/new pad" "$TEST_TMP/none.json"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -951,7 +975,7 @@ windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return
 # readers_refuse <rung file content as printf %b>: each rung reader on that file, with codex and agy
 # faked to touch RAN. Fails the test if any reader starts a reviewer or exits 0.
 readers_refuse() {
-  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; install_fake "$t"; done
   loop_fixture "$1"
   run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 1 --chunk 1 --attempt 1
   [ "$status" -eq 1 ] || { echo "gemini-loop: $status $output"; return 1; }
@@ -976,7 +1000,7 @@ readers_refuse() {
   # Fails if a rung reader opens the rung file before checking it is a regular file, and blocks
   # on a FIFO no one writes.
   windows && skip "Git Bash has no real FIFOs"
-  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; install_fake "$t"; done
   loop_fixture 'codex m1:high\ngemini g1-high\n'
   rm "$SP/rungs"; mkfifo "$SP/rungs"
   local script pid loop=(--mode phase --pass 1 --chunk 1 --attempt 1)
@@ -999,7 +1023,7 @@ readers_refuse() {
   local answer state
   for answer in '   \n\n' 'Sure, I will review this shortly.\n'; do
     printf '#!/bin/sh\nfor a; do case "$prev" in -o) printf "%s" > "$a";; esac; prev="$a"; done\ncat > /dev/null\n' "$answer" > "$BIN/codex"
-    chmod +x "$BIN/codex"
+    install_fake codex
     run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
       --attempt 1 --prompt-file "$SP/codex_prompt.txt"
     state="$(cat "$SP/codex_phase_p1_c1_a1_m1_high.state")"
@@ -1024,7 +1048,7 @@ readers_refuse() {
 
 @test "the documented failure probe ends at its deadline" {
   # Fails if the probe runs codex directly, so a hung probe holds the session (KI-159).
-  printf '#!/bin/sh\nsleep 30\n' > "$BIN/codex"; chmod +x "$BIN/codex"
+  printf '#!/bin/sh\nsleep 30\n' > "$BIN/codex"; install_fake codex
   python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
