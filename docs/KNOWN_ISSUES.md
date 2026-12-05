@@ -430,6 +430,9 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The agy canary counts as refused when the file is absent, though a session that skipped the
   write leaves it absent too; `same_rc` reads a result file `check_rc` already refused.
   Source: gpt-6.2-sol:high (sol-16, sol-17).
+- `tests/agy-probe.sh` tests denial through `-p`, not the stdin route the loops use; its deny
+  check greps the raw stream for the canary, which a JSON escape hides; the allow case passes
+  with no result event. Source: gpt-6.2-sol:high (pass 2).
 
 ### Steps To Reproduce
 
@@ -628,6 +631,10 @@ A grouped entry: what the Windows scratchpad and process checks do not yet catch
   (neon-c1-2).
 - A Git Bash session that exports `MSYS_NO_PATHCONV=1` breaks the calls that rely on Git Bash
   converting a path for native Python. Source: gemini-4-neon-high (neon-c1-4, neon-c4-4).
+- From pass 2: nothing refuses a scratchpad inside the repository, where agy's workspace
+  discovery would still find the repository's rules; `deadline.py` passes on a child's own exit
+  status 124, which the Codex loop reads as its deadline. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 2).
 
 ### Steps To Reproduce
 
@@ -807,7 +814,7 @@ One small parser, imported by the rest; this repository already has three caller
 
 <a id="ki-176"></a>
 
-## KI-176 — Edge cases in external-review's Codex export and capture
+## KI-176 — Edge cases in external-review's export, capture and review loops
 
 **Severity:** Medium
 **Likelihood:** Rare
@@ -837,6 +844,13 @@ One small parser, imported by the rest; this repository already has three caller
   included; a Gemini run that exits 0 with no stream is recorded failed, not cut off, when
   stderr says it timed out; `progress.sh` flags a run past 25 minutes whatever its bound.
   Source: gpt-6.2-sol:high (sol-11, sol-14), gemini-4-neon-high (neon-c1-6).
+- From pass 2: the output check also accepts `1.***` with no finding text, and refuses
+  `__1.__`; `capture.sh` ignores an `--exclude` that matches nothing, so a typo leaves the area
+  in the bundle (a check against the index and the disk refused a path the phase deleted, so it
+  was taken out); a folder whose resolved path ends in a newline still loses it in `$(pwd -P)`,
+  in capture and in the loops' scratchpad path, and a relative scratchpad under `CDPATH` gives
+  two lines; `--remove` refuses a final link but not a linked parent, `link/.`, or a Windows
+  junction. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
 
 ### Steps To Reproduce
 
@@ -938,6 +952,11 @@ production boundaries.
   `deadline.bats` covers one of three job-setup failures and no relative PATH entry;
   `test_scratchpad_acl.py` asserts a bare `Refused`; the FIFO, print-timeout and output-contract
   tests skip their exit status. Source: gpt-6.2-sol:high, gemini-4-neon-high (neon-c3 to neon-c6).
+- From pass 2 of the 2.8.0 review: the git working-folder spy cannot show which `git.exe`
+  Windows picks and never asserts it ran; `--remove` has no Windows link or junction case; the
+  Gemini half of the `**1.**` test uses a form already accepted; no plan-mode newline case; no
+  CRLF stream with a blank line; the Gemini failure-probe line is not run by any test.
+  Source: gemini-4-neon-high (pass 2).
 
 ### Steps To Reproduce
 

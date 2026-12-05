@@ -42,6 +42,7 @@ PAD=""
 DEADLINE="${PREFLIGHT_TIMEOUT:-120}"
 while [ $# -gt 0 ]; do
   case "$1" in
+    -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     --codex-model) CODEX_MODELS+=("${2:?model required}"); shift 2 ;;
     --gemini-model) GEMINI_MODELS+=("${2:?model required}"); shift 2 ;;
     --authored-by)

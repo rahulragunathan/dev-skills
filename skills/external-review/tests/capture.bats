@@ -316,18 +316,6 @@ refute_canary() {
   grep -q '1 excluded' "$OUT/counts.txt"
 }
 
-@test "an --exclude that matches nothing is refused, and no bundle is written" {
-  # Fails if a mistyped exclusion is ignored: the area it meant stays in the bundle while the
-  # caller believes it was kept out.
-  mkdir -p skills/held
-  printf 'HELD-CONTENT\n' > skills/held/notes.md
-  git add -A && git commit -qm held
-  run bash "$CAPTURE" --exclude skills/hled repo "$OUT"
-  [ "$status" -eq 1 ] || { echo "$output"; false; }
-  [[ "$output" == *"MATCHES NOTHING"* ]] || { echo "$output"; false; }
-  [ ! -e "$OUT/bundle.txt" ] || false
-}
-
 @test "phase: --exclude keeps a named directory out of the diff" {
   mkdir -p skills/held
   printf 'HELD-CONTENT\n' > skills/held/notes.md

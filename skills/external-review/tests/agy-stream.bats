@@ -181,3 +181,12 @@ verdict_on() {
   [ "$status" -eq 1 ] || { echo "$output"; false; }
   [[ "$output" != *Traceback* ]] || { echo "$output"; false; }
 }
+
+@test "a step_update whose value is false or null fails the answer" {
+  # Fails if a falsy payload is read as an empty step (event.get(...) or {}) and the answer
+  # passes: a malformed event is a protocol failure whatever its value.
+  for v in false null; do
+    verdict_on '{"event":"step_update","step_update":'"$v"'}\n{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"No findings."}}\n'
+    [ "$status" -eq 1 ] || { echo "$v: $output"; false; }
+  done
+}

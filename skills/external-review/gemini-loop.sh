@@ -105,8 +105,10 @@ for m in $RUNGS; do
     [ "$vrc" != 0 ] || listed "$OUT" || { vrc=1; VERDICT="no findings list or No findings."; }
     if [ "$vrc" = 0 ]; then mv "$PART" "${OUT%.txt}.stream"; echo done > "$STATE"; break; fi
     rm -f -- "$OUT"   # an incomplete answer is not coverage
-    # A stream that fails the rule can carry agy's availability error on stderr, as a failed
-    # exit does: that goes to the confirming probe below. Anything else ends the ladder here.
+    # A stream whose result is ERROR can carry agy's availability error on stderr, as a failed
+    # exit does: that goes to the confirming probe below. Anything else ends the ladder here,
+    # a tool that ran above all, whose stream is kept as evidence.
+    case "$VERDICT" in *"status is 'ERROR'"*) ;; *) unavailable=0 ;; esac
     if [ "$vrc" = 2 ] || [ "$unavailable" = 0 ]; then
       if [ "$vrc" = 2 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
       mv "$PART" "${OUT%.txt}.partial"

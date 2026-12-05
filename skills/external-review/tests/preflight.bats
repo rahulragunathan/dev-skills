@@ -12,6 +12,7 @@ bats_require_minimum_version 1.5.0
 # deadline.py runs native programs only, so on Windows each fake also gets a console-script .exe
 # (helpers/native-fakes.py) that runs the bash script in $BIN under Git Bash. Built once per file.
 setup_file() {
+  export NATIVE=""   # never an inherited value: teardown_file removes what it names
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
   export NATIVE="$(mktemp -d)"
   python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/native-fakes.py" "$NATIVE/fakes" agy codex >/dev/null
@@ -1131,6 +1132,20 @@ PY
   run bash "$TEST_TMP/gemini.sh"
   [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = unavailable ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-argon-high.state")" = done ] || { echo "$output"; false; }
+}
+
+# --- from the phase's external review (pass 2) -------------------------------------------
+
+@test "a run where a tool ran is kept as failed, even when stderr names an unavailable model" {
+  # Fails if the loop sends every failed stream with an availability phrase to the probe: the
+  # probe confirms the model unavailable, and the stream that recorded a denied tool running is
+  # deleted as the loop moves on.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'if [ "$MODEL" = gemini-4-neon-high ]; then echo "error: model is not supported" >&2; if [ "$PROMPT" = "Reply with the single word: ready" ]; then printf "%s\n" "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"ERROR\",\"response\":\"\"}}"; return 0; fi; printf "%s\n" "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"tool\",\"state\":\"DONE\",\"tool_name\":\"run_command\"}}" "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"SUCCESS\",\"response\":\"No findings.\"}}"; return 0; fi; echo "No findings.";'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = failed ] || { echo "$output"; false; }
+  grep -q run_command "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.partial" || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-argon-high.state" ] || false
 }
 
 @test "agy runs outside the caller's folder, so it loads no workspace rules from there" {

@@ -13,6 +13,7 @@ load helpers/setup
 # codex-loop.sh runs codex through deadline.py, which runs native programs only, so on Windows
 # the fake codex also gets a console-script .exe (helpers/native-fakes.py). Built once per file.
 setup_file() {
+  export NATIVE=""   # never an inherited value: teardown_file removes what it names
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
   export NATIVE="$(mktemp -d)"
   python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/native-fakes.py" "$NATIVE/fakes" codex >/dev/null

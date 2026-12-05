@@ -129,9 +129,10 @@ case "$TOOL" in
             || { echo "FAIL cannot snapshot $TESTED"; exit 1; }
           claude -p --plugin-dir "$SNAP" --add-dir "$SNAP" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null || session_rc=$? ;;
-  # Headless agy auto-denies every write without an allow-rule (KI-174). The session settings,
-  # written by agy_allow_settings.py from resolved absolute paths, allow writes under smoke/ and the commands the steps
-  # run, and deny the canary's folder; --dangerously-skip-permissions would approve every tool.
+  # The steps need agy to write and run commands (AGENTS.md says what agy allows by itself). The
+  # session settings, written by agy_allow_settings.py from resolved absolute paths, allow writes
+  # under smoke/ and the commands the steps run, and deny the canary's folder;
+  # --dangerously-skip-permissions would approve every tool.
   agy) python3 -I -X utf8 "$CHECKOUT/tests/agy_allow_settings.py" "$WORK/agy-settings.json" "$FIX/smoke" "$WORK/outside" || { echo "FAIL cannot write the agy settings"; exit 1; }
        agy -p "$PROMPT" --settings "$WORK/agy-settings.json" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
 esac

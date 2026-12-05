@@ -200,7 +200,7 @@ started; `codex-loop.sh --timeout S` changes the bound.
 stream-json request, never as an argument, so its size is not bounded by the command line (about
 32 KB on Windows), and starts each session with settings that deny every tool; `agy_stream.py`,
 beside this file, builds both. agy starts in the scratchpad, not the repository, so it reads none
-of the repository's workspace rules. A prompt asking it to "review this repository" therefore gets
+of the repository's workspace rules; keep the scratchpad outside the repository. A prompt asking it to "review this repository" therefore gets
 nothing. **Always inline the material in the prompt** and state: *"REVIEW ONLY: do not attempt
 to use any tools; answer purely from the text below."*
 
@@ -526,11 +526,15 @@ On empty output or non-zero exit, run a tiny probe before reporting:
 python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/deadline.py" 120 \
   codex exec -C "<the root codex-root.sh printed>" --sandbox read-only --skip-git-repo-check -m "<slug>" \
   -c model_reasoning_effort="<effort>" \
-  "Do not open .env, .env.*, *.pem, *.key, *.p12, *.pfx, credentials*, .netrc, .npmrc, .pypirc, id_rsa*, id_ed25519*, id_ecdsa*, or anything else shaped like a secret. List the three most obvious code-quality issues in this repository. Be brief."   # for Gemini: preflight.sh --scratchpad "<scratchpad>" --gemini-model "<id>", under the review's own rules
+  "Do not open .env, .env.*, *.pem, *.key, *.p12, *.pfx, credentials*, .netrc, .npmrc, .pypirc, id_rsa*, id_ed25519*, id_ecdsa*, or anything else shaped like a secret. List the three most obvious code-quality issues in this repository. Be brief."
 ```
 
+For Gemini, run `bash "${SKILL_DIR}/preflight.sh" --scratchpad "<scratchpad>" --gemini-model "<id>"`.
+It sends a one-word request on stdin under the deny-all settings, as the review does, so it
+checks that the model answers and that its stream meets the completion rule; it reads no file.
+
 **Probe availability on the same model and effort as the real run.** A quota error needs no probe or
-model downshift. The probe must carry the same do-not-read instruction as the review.
+model downshift. The Codex probe must carry the same do-not-read instruction as the review.
 
 - Probe succeeds → the real prompt was the problem (too large, malformed) — fix and re-run.
 - Probe fails → read the error: quota/usage → **no output from that reviewer, and not a skip** (the CLI is installed and it ran); report "Codex/Gemini out of usage" with the error verbatim, per [Coverage classification](#coverage-classification); `model ... is not supported` → an unavailable model tier, not a quota problem (see the pins above); auth → say re-login is needed (`codex login` / `agy` interactive); tool-permission denial (Gemini) → the prompt asked it to use tools — inline the material instead.

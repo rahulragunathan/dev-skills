@@ -109,7 +109,7 @@ def judge(stream: bytes, err: str) -> tuple[int, str, str]:
         if kind == "result":
             result, seen_result = event.get("result"), True
         elif kind == "step_update":
-            step = event.get("step_update") or {}
+            step = event.get("step_update", {})
             if not isinstance(step, dict):
                 return FAILED, f"line {number} has a step_update that is not an object", ""
             if step.get("step_type") == "tool" and step.get("state") == "DONE":

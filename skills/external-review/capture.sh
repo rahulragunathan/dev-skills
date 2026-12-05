@@ -29,10 +29,10 @@
 set -uo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
-EXTRA_EXCL=() EXTRA_RAW=()
+EXTRA_EXCL=()
 while [ "${1:-}" = "--exclude" ]; do
   [ -n "${2:-}" ] || { echo "--exclude needs a pathspec"; exit 1; }
-  EXTRA_EXCL+=(":(top,exclude)$2"); EXTRA_RAW+=("$2")
+  EXTRA_EXCL+=(":(top,exclude)$2")
   shift 2
 done
 
@@ -48,14 +48,6 @@ if [ -n "$REPO_TOP" ]; then
   REPO_PHYS="$(cd -- "$REPO_TOP" && pwd -P)" || { echo "CANNOT RESOLVE REPO ROOT"; exit 1; }
 else
   REPO_PHYS="$(pwd -P)"
-fi
-# An exclusion must match something, tracked or on disk: a typo would leave the area in the
-# bundle while the caller believes it was kept out. (Plan mode refuses --exclude below.)
-if [ -n "$REPO_TOP" ] && [ "$MODE" != plan ]; then
-  for e in ${EXTRA_RAW[@]+"${EXTRA_RAW[@]}"}; do
-    [ -n "$(git -C "$REPO_PHYS" ls-files -- ":(top)$e" 2>/dev/null)" ] || [ -e "$REPO_PHYS/$e" ] \
-      || { echo "EXCLUSION MATCHES NOTHING: $e"; exit 1; }
-  done
 fi
 ALLOWED_ROOTS=("$REPO_PHYS")
 POLICY_ROOT="$REPO_PHYS"

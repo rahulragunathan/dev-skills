@@ -5,10 +5,12 @@
     python3 -I -X utf8 codex_root_export.py --remove <dest>
 
 Run from the repository root; codex-root.sh calls it after its own checks. <dest> exists and is
-empty. git runs from <dest>'s parent with -C pointing at the repository, never from inside the
-repository: on Windows a native program finds a git.exe in its working folder before PATH. A
-<dest> that is a link is refused by --remove, which never follows one. Exit 0 on success; 1 with the reason on stderr, after removing <dest> and anything written
-into it; 64 on usage.
+empty. The exporter moves into <dest>'s parent and runs git with -C pointing at the repository,
+never from inside it: on Windows, CreateProcess looks for a bare program name in the calling
+process's own working folder before PATH, so a git.exe committed to the repository would run.
+A child's cwd= does not change that search, so the move is os.chdir. A <dest> that is a link is
+refused by --remove, which never follows one. Exit 0 on success; 1 with the reason on stderr,
+after removing <dest> and anything written into it; 64 on usage.
 
 Every path in HEAD's tree is checked before anything is written, and the export is refused if
 any path would land somewhere other than where git says on some OS:
@@ -80,10 +82,10 @@ def excluded(path: str, exclusions: list[str]) -> bool:
     return any(path == e or path.startswith(e.rstrip("/") + "/") for e in exclusions)
 
 
-def tree(repo: str, exclusions: list[str], cwd: str) -> list[tuple[str, str, str]]:
+def tree(repo: str, exclusions: list[str]) -> list[tuple[str, str, str]]:
     """(path, mode, blob id) for each regular file to write, after checking every path."""
     records = subprocess.run(["git", "-C", repo, "ls-tree", "-rz", "--full-tree", "HEAD"],
-                             cwd=cwd, capture_output=True, check=True).stdout.split(b"\0")
+                             capture_output=True, check=True).stdout.split(b"\0")
     files, seen = [], {}
     for record in filter(None, records):
         metadata, raw = record.split(b"\t", 1)
@@ -113,12 +115,11 @@ def tree(repo: str, exclusions: list[str], cwd: str) -> list[tuple[str, str, str
 
 
 def export(repo: str, dest: str, exclusions: list[str]) -> None:
-    cwd = os.path.dirname(dest)   # git never starts inside the repository (see the docstring)
-    files = tree(repo, exclusions, cwd)
+    files = tree(repo, exclusions)
     root = long_path(dest)
     # One git process for every blob: a process per file costs seconds on Windows.
-    with subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], cwd=cwd,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as git:
+    with subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as git:
         for path, mode, oid in files:
             git.stdin.write(oid.encode("ascii") + b"\n")
             git.stdin.flush()
@@ -168,6 +169,7 @@ def main(argv: list[str]) -> int:
         return 64
     repo, dest = os.getcwd(), os.path.abspath(dest)
     try:
+        os.chdir(os.path.dirname(dest))   # not cwd=: see the docstring
         export(repo, dest, exclusions)
     except (Refused, OSError, subprocess.CalledProcessError) as exc:
         print(str(exc), file=sys.stderr)
