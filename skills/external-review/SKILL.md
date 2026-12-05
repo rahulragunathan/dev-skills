@@ -209,7 +209,8 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/gemini-loo
 It reads `<scratchpad>/gemini_prompt_p<n>_c<chunk>.txt` and the Gemini rungs, and exits 0 once
 the loop ran or 1 when it could not start: no rung file, no prompt, a prompt that is not UTF-8
 or holds only whitespace, or a request over 120000 bytes. Each run is bounded by `deadline.py`
-at 26 minutes (`--timeout` changes it), and `agy`'s own print timeout is a minute shorter.
+at 26 minutes (`--timeout` changes it), and `agy`'s own print timeout is a minute shorter (a tenth
+shorter for a bound of two minutes or less).
 
 - Build each chunk's prompt in its own file (rubric + inlined material), named by pass and
   chunk, so a retry or a parallel run cannot answer another chunk's material.

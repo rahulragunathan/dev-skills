@@ -114,9 +114,13 @@ def check_windows(path: str, sid: str | None = None) -> None:
     owner = re.search(r"O:([^:()]+?)(?=[GDS]:|$)", sddl)
     if owner and owner.group(1) not in allowed - {"CO", "S-1-3-0", "OW", "S-1-3-4"}:
         raise Refused(f"{path} is owned by another account ({owner.group(1)})")
-    dacl = re.search(r"D:([^()]*)((?:\([^()]*\))*)", sddl)
+    dacl = re.search(r"D:([A-Z]*)(.*?)(?=S:[A-Z]*\(|$)", sddl)
     if not dacl:
         raise Refused(f"{path} has no access list, which grants everyone access")
+    if not re.fullmatch(r"(?:\([^()]*\))*", dacl.group(2)):
+        # A conditional entry nests parentheses. A private folder never carries one, and an entry
+        # this check cannot read must not pass as absent.
+        raise Refused(f"{path} has an access entry this check cannot read (a condition?)")
     others = sorted({trustee for kind, trustee in ACE.findall(dacl.group(2))
                      if kind.startswith(("A", "OA", "XA", "ZA")) and trustee not in allowed})
     if others:

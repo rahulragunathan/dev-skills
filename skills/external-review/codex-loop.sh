@@ -54,8 +54,9 @@ set -f   # the rungs are split on spaces, never globbed
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside codex-loop.sh in $here"; exit 1; }
 
 # The output contract: a numbered findings list, or the single line No findings. Anything else
-# answered something other than the review.
-listed() { grep -Eq '^[[:space:]]*(No findings\.|[0-9]+[.)][[:space:]])' -- "$1"; }
+# answered something other than the review. Markdown before the number (**1., ### 1., - 1.) is how
+# models write the list, so it counts.
+listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)]([[:space:]]|$))' -- "$1"; }
 
 for m in $RUNGS; do
   slug="${m%%:*}"

@@ -226,7 +226,7 @@ case "$MODE" in
       diff_attr=""
       if [ "$allowed" = 1 ]; then   # check-attr -z prints: path NUL attribute NUL value NUL
         { IFS= read -r -d '' _; IFS= read -r -d '' _; IFS= read -r -d '' diff_attr; } \
-          < <(git check-attr -z diff -- "$f")
+          < <(git -C "$REPO_PHYS" check-attr -z diff -- "$f")   # $f is relative to the repo root
       fi
       if [ "$diff_attr" = unset ]; then
         # -diff (or the binary macro) makes the patch say only "Binary files differ".

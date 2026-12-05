@@ -7,7 +7,7 @@
 # DIR/gemini_prompt_p<N>_c<C>.txt. The prompt reaches agy on stdin as a stream-json request,
 # never as an argument, and every session runs with settings that deny all tools (agy_stream.py,
 # beside this script, builds both). Each run is bounded by deadline.py at S seconds (default
-# 1560); agy's own print timeout is 60 seconds less.
+# 1560); agy's own print timeout is 60 seconds less (a tenth less for a bound of 120 or under).
 #
 # Each rung writes DIR/gemini_<MODE>_p<N>_c<C>_a<A>_<model>.{part,err,start,state}: agy's stream
 # goes to .part. agy_stream.py's completion rule decides the end, and the answer must also be a
@@ -69,11 +69,14 @@ SIZE="$(stream_py request "$(native "$PROMPT_FILE")" "$(native "$REQUEST")")" \
 case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the request — not run"; exit 1 ;; esac
 [ "$SIZE" -le 120000 ] || { echo "request over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
 stream_py settings "$(native "$SETTINGS")" || { echo "cannot write the deny-all settings — not run"; exit 1; }
-PRINT="$TIMEOUT"; [ "$TIMEOUT" -le 120 ] || PRINT=$((TIMEOUT - 60))   # agy returns before the bound
+# agy returns before the bound: a minute early, or a tenth early for a bound of two minutes or less.
+if [ "$TIMEOUT" -gt 120 ]; then PRINT=$((TIMEOUT - 60)); else PRINT=$((TIMEOUT * 9 / 10)); fi
+[ "$PRINT" -ge 1 ] || PRINT=1
 
 # The output contract: a numbered findings list, or the single line No findings. Anything else
-# answered something other than the review.
-listed() { grep -Eq '^[[:space:]]*(No findings\.|[0-9]+[.)][[:space:]])' -- "$1"; }
+# answered something other than the review. Markdown before the number (**1., ### 1., - 1.) is how
+# models write the list, so it counts.
+listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)]([[:space:]]|$))' -- "$1"; }
 
 for m in $RUNGS; do
   OUT="${BASE}_$m.txt"

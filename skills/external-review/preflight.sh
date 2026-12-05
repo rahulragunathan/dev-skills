@@ -189,7 +189,10 @@ probe() {
     elif [ "$rc" = 0 ] && [ "$(tr -d '\r\n' < "$OUT")" = ready ]; then
       result=READY
     elif [ "$verdict" = 1 ]; then
-      result="NO ANSWER — $VERDICT"
+      # A stream that fails the rule can still carry agy's reason on stderr: quota and
+      # availability decide whether the caller waits or downshifts.
+      result="$(classify_error "$ERR")"
+      case "$result" in QUOTA*|UNAVAILABLE) ;; *) result="NO ANSWER — $VERDICT" ;; esac
     elif [ "$rc" = 0 ] && [ -s "$OUT" ]; then
       result="NO ANSWER — expected the single word ready"
     elif [ "$rc" = 0 ]; then

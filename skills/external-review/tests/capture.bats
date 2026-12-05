@@ -549,6 +549,21 @@ SH
   ! grep -q 'Binary files' "$OUT/bundle.txt" || { cat "$OUT/bundle.txt"; false; }
 }
 
+@test "phase: a -diff file is withheld when capture runs from a subfolder" {
+  # Fails if git check-attr reads the repo-root path relative to the working folder, so the
+  # attribute reads unspecified and the hidden change is counted as reviewed.
+  git branch base
+  mkdir -p docs src
+  printf 'src/hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > src/hidden.txt
+  printf 'doc\n' > docs/readme.txt
+  git add -A && git commit -qm hidden
+  cd docs
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "src/hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
 @test "a link planted where an output file goes is refused, and its target is untouched" {
   # Fails if capture writes its bundle through whatever already sits at the artifact's path.
   printf 'VICTIM\n' > "$TEST_TMP/victim.txt"

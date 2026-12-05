@@ -21,7 +21,8 @@ here — the plugin manifest's version is the only record of them.
 - **The review scratchpad is private before anything is written.** `scratchpad.py` creates it
   with mode 700 on POSIX; on Windows it removes the inherited entries with `icacls`, grants the
   current account by SID, and reads the access list back, refusing any principal but this
-  account, SYSTEM and Administrators. An existing pad must pass the same check, and a link or
+  account, SYSTEM and Administrators, and any entry it cannot read, such as a conditional one.
+  An existing pad must pass the same check, and a link or
   junction in its place is refused. `preflight.sh` requires `--scratchpad` and keeps its
   temporary files there, as `capture.sh` does. A scratch folder a leftover process still holds
   is left with a note once the answer is in.
@@ -40,7 +41,8 @@ here — the plugin manifest's version is the only record of them.
   `gemini-loop.sh` and `preflight.sh`: every line JSON, one SUCCESS result as the last line, an
   answer that is not blank, no cut-off notice, and no tool step that ran. `gemini-loop.sh`
   takes `--timeout`, and moves down a rung on an availability phrase only after a probe
-  confirms it.
+  confirms it; the probe reads stderr for quota and availability even when the stream fails
+  the rule.
 - **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
   byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
   starts no reviewer.
@@ -52,7 +54,8 @@ here — the plugin manifest's version is the only record of them.
 
 ### Changed
 
-- **A review answer counts only as a findings list or `No findings.`**, in both loops.
+- **A review answer counts only as a findings list or `No findings.`**, in both loops; Markdown
+  before the number (`**1.`, `### 1.`, `- 1.`) still counts.
   `progress.sh` counts an attempt as finished only from its `.state` file; a `.txt` without one
   is reported as running.
 - external-review's prerequisites now say that a review sends the material to the reviewers'

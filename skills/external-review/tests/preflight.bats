@@ -1058,6 +1058,47 @@ readers_refuse() {
   [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ]
 }
 
+@test "the loops count a findings list written with Markdown emphasis or a heading" {
+  # Fails if a review whose items open with **1. or ### 1., or a bold **No findings.**, is set
+  # aside as failed: models write the list that way, and the pass then loses its coverage.
+  loop_fixture 'codex m1:high\ngemini \n'
+  local answer
+  for answer in '**1. Missing guard** in store.py\n' '### 1. A finding\n' '- 1. A finding\n' '**No findings.**\n'; do
+    # printf --: the answer is the fake's format string, and one opening with - is not an option.
+    printf '#!/bin/sh\nfor a; do case "$prev" in -o) printf -- "%s" > "$a";; esac; prev="$a"; done\ncat > /dev/null\n' "$answer" > "$BIN/codex"
+    install_fake codex
+    run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
+      --attempt 1 --prompt-file "$SP/codex_prompt.txt"
+    [ "$(cat "$SP/codex_phase_p1_c1_a1_m1_high.state")" = done ] || { echo "codex answer '$answer' not done"; false; }
+  done
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'echo "**1. Missing guard** in store.py";'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = done ] || { echo "$output"; false; }
+}
+
+@test "a Gemini probe whose run reports an unavailable model is UNAVAILABLE, not NO ANSWER" {
+  # Fails if agy exits 0 with an ERROR result and an availability message on stderr, and the
+  # probe reports NO ANSWER: the loops downshift only on UNAVAILABLE, so the next rung never runs.
+  printf '#!/usr/bin/env bash\ncat > /dev/null\necho "error: model is not supported" >&2\nprintf "%%s\\n" %q\n' \
+    '{"event":"result","result":{"conversation_id":"c","status":"ERROR","response":""}}' > "$BIN/agy"
+  install_fake agy
+  run preflight --gemini-model gemini-4-neon-high
+  [[ "$output" == *"gemini"*"UNAVAILABLE"* ]] || { echo "$output"; false; }
+}
+
+@test "the Gemini loop sets agy's print timeout inside a short bound" {
+  # Fails if a --timeout of 120 seconds or less gives agy the same print timeout as deadline.py's
+  # bound, so the two race and a cut-off can end as exit 124 instead of agy's own notice.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'printf "%s\n" "$@" > "$TEST_TMP/argv"; echo "No findings.";'
+  sed -i.bak 's/--attempt 1$/--attempt 1 --timeout 90/' "$TEST_TMP/gemini.sh"
+  run bash "$TEST_TMP/gemini.sh"
+  local print; print="$(sed -n '/^--print-timeout$/{n;p;}' "$TEST_TMP/argv")"
+  [ -n "$print" ] || { cat "$TEST_TMP/argv"; false; }
+  [ "${print%s}" -lt 90 ] || { echo "print timeout $print"; false; }
+}
+
 @test "the documented failure probe ends at its deadline" {
   # Fails if the probe runs codex directly, so a hung probe holds the session (KI-159).
   printf '#!/bin/sh\nsleep 30\n' > "$BIN/codex"; install_fake codex
