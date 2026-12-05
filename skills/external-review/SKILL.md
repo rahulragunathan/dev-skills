@@ -407,8 +407,15 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root
 ```
 
 It prints the root on success: pass that path as `--root` to `probe.sh` and `codex-loop.sh`, which
-run Codex there. When the review is done, remove the export as its own command:
-`rm -r "<scratchpad>/codex-root"`.
+run Codex there. It refuses the whole export when a path in HEAD would land elsewhere on some OS
+(a Windows device name such as `CON`, a character Windows cannot store, two paths differing only
+in case), and leaves nothing behind. When the review is done, remove the export as its own
+command, which also removes paths deeper than 260 characters on Windows:
+
+```bash
+bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \
+  --remove "<scratchpad>/codex-root"
+```
 
 **`--skip-git-repo-check` is required here, and it is the export's own doing.** `codex exec`
 refuses to start outside a git repository — *"Not inside a trusted directory and

@@ -2,8 +2,10 @@
 #
 # The Codex export on every OS: HEAD's tree is checked before anything is written, so no file
 # lands somewhere other than where git says, and a deep path is written and removed on Windows.
-# Fixtures are built with git plumbing, not checkouts, since a checkout of these names fails on
-# the very systems the checks protect. Every test names the condition that turns it red.
+# The tree tests build HEAD with git mktree (helpers/tree-commit.py), since Git for Windows will
+# not stage these names, and run codex_root_export.py, which reads HEAD alone; codex-root.sh's
+# own checks (the dirty tree, the destination) are tested through it. Every test names the
+# condition that turns it red.
 
 bats_require_minimum_version 1.5.0
 load helpers/setup
@@ -13,22 +15,19 @@ setup() {
   setup_capture_env
   export DEST="$TEST_TMP/export"
   export CODEX_ROOT="$BATS_TEST_DIRNAME/../codex-root.sh"
+  export EXPORTER="$BATS_TEST_DIRNAME/../codex_root_export.py"
 }
 
 teardown() { teardown_capture_env; }
 
 windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 
-# commit_paths PATH...: make HEAD a commit holding exactly these paths (plus kept.txt), each
-# file's content its own path. The entries are marked skip-worktree, so the tree stays clean.
-commit_paths() {
-  local p blob
-  for p in "$@"; do
-    blob="$(printf '%s\n' "$p" | git hash-object -w --stdin)"
-    printf '100644 %s\t%s\0' "$blob" "$p"
-  done | git -c core.protectNTFS=false -c core.protectHFS=false update-index -z --add --index-info
-  git commit -qm fixture
-  git ls-files -z | git update-index -z --skip-worktree --stdin
+tree_commit() { python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/tree-commit.py" "$@"; }
+
+# export_head [--exclude P]...: run the exporter on HEAD into a new, empty $DEST.
+export_head() {
+  mkdir "$DEST"
+  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$EXPORTER" "$(cygpath -m "$DEST" 2>/dev/null || echo "$DEST")" "$@"
 }
 
 @test "a tree path Windows cannot store is refused, and nothing is left behind" {
@@ -37,9 +36,9 @@ commit_paths() {
   local name base; base="$(git rev-parse HEAD)"
   for name in 'back\slash' 'col:on' 'what?' 'star*' 'lt<' 'gt>' 'pi|pe' 'quo"te' 'dot.' 'space ' \
       'CON' 'nul.md' 'Com1.txt' 'dir/AUX/f' "ctl$(printf '\001')x"; do
-    git reset -q --soft "$base" && git read-tree "$base"
-    commit_paths "sub/$name"
-    run --separate-stderr bash "$CODEX_ROOT" "$DEST"
+    git update-ref HEAD "$base"
+    tree_commit 'a-ok.md' "sub/$name"
+    run --separate-stderr export_head
     [ "$status" -eq 1 ] || { echo "accepted: $name / $stderr"; false; }
     [[ "$stderr" == *"refusing"* ]] || { echo "$name: $stderr"; false; }
     [ ! -e "$DEST" ] || { echo "left behind for $name"; ls -R "$DEST"; false; }
@@ -49,8 +48,8 @@ commit_paths() {
 @test "two tree paths that differ only in case at any level are refused" {
   # Fails if a case-insensitive filesystem would merge Guide/ and guide/ and one file would
   # overwrite or join the other.
-  commit_paths 'Guide/a.md' 'guide/b.md'
-  run --separate-stderr bash "$CODEX_ROOT" "$DEST"
+  tree_commit 'Guide/a.md' 'guide/b.md'
+  run --separate-stderr export_head
   [ "$status" -eq 1 ] || { echo "$stderr"; false; }
   [[ "$stderr" == *"differ only in case"* ]] || { echo "$stderr"; false; }
   [ ! -e "$DEST" ] || false
@@ -58,8 +57,8 @@ commit_paths() {
 
 @test "a name inside an exclusion is not checked or written" {
   # Fails if an excluded area holding a Windows device name blocks the export of everything else.
-  commit_paths 'held/CON' 'kept/ok.md'
-  run --separate-stderr bash "$CODEX_ROOT" "$DEST" --exclude held
+  tree_commit 'held/CON' 'kept/ok.md'
+  run --separate-stderr export_head --exclude held
   [ "$status" -eq 0 ] || { echo "$stderr"; false; }
   [ -f "$DEST/kept/ok.md" ] || false
   [ ! -e "$DEST/held" ] || false
@@ -71,8 +70,8 @@ commit_paths() {
   local deep="" i
   for i in 1 2 3 4 5 6; do deep="${deep}component-$i-$(printf 'x%.0s' $(seq 1 36))/"; done
   deep="${deep}file.md"
-  commit_paths "$deep"
-  run --separate-stderr bash "$CODEX_ROOT" "$DEST"
+  tree_commit "$deep"
+  run --separate-stderr export_head
   [ "$status" -eq 0 ] || { echo "$stderr"; false; }
   local full; full="$(cd "$DEST" && pwd -W 2>/dev/null || pwd)/$deep"
   [ "${#full}" -gt 265 ] || { echo "only ${#full} characters"; false; }

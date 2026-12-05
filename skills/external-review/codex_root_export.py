@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Write HEAD's regular files into an empty folder, or remove such an export.
+
+    python3 -I -X utf8 codex_root_export.py <dest> [--exclude PATH]...
+    python3 -I -X utf8 codex_root_export.py --remove <dest>
+
+Run from the repository root; codex-root.sh calls it after its own checks. <dest> exists and is
+empty. Exit 0 on success; 1 with the reason on stderr, after removing <dest> and anything written
+into it; 64 on usage.
+
+Every path in HEAD's tree is checked before anything is written, and the export is refused if
+any path would land somewhere other than where git says on some OS:
+
+- a component that is `.`, `..` or `.git` in any case, or holds `\\`, a control character or one
+  of `< > : " | ? *`, or ends in a dot or a space (Windows drops those);
+- a component whose stem is a Windows device name (`CON`, `nul.md`, `COM1.txt`, ...);
+- two paths that differ only in case at any level (`Guide/a` and `guide/b`), which a
+  case-insensitive filesystem would merge;
+- a name that is not UTF-8.
+
+Paths under an exclusion are neither checked nor written. Symlinks and submodules are checked like
+any other path, then omitted and named on stderr. On Windows every write and removal goes through a `\\\\?\\` path, so a file deeper
+than 260 characters is written, and removed, like any other.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+WINDOWS = os.name == "nt"
+FORBIDDEN = re.compile(r'[\\<>:"|?*\x00-\x1f\x7f]')
+DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?")
+
+
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
+class Refused(Exception):
+    pass
+
+
+def long_path(path: str) -> str:
+    """path in the form Windows accepts past 260 characters; unchanged elsewhere."""
+    if not WINDOWS:
+        return path
+    path = os.path.abspath(path)
+    if path.startswith("\\\\?\\"):
+        return path
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
+def component_problem(part: str) -> str | None:
+    if part in (".", "..") or part.lower() == ".git":
+        return "is a reserved name"
+    if FORBIDDEN.search(part):
+        return "holds a character Windows cannot store (\\ < > : \" | ? * or a control character)"
+    if part.endswith((".", " ")):
+        return "ends in a dot or a space, which Windows drops"
+    if DEVICE.fullmatch(part):
+        return "is a Windows device name"
+    return None
+
+
+def excluded(path: str, exclusions: list[str]) -> bool:
+    return any(path == e or path.startswith(e.rstrip("/") + "/") for e in exclusions)
+
+
+def tree(exclusions: list[str]) -> list[tuple[str, str, str]]:
+    """(path, mode, blob id) for each regular file to write, after checking every path."""
+    records = subprocess.run(["git", "ls-tree", "-rz", "--full-tree", "HEAD"],
+                             capture_output=True, check=True).stdout.split(b"\0")
+    files, seen = [], {}
+    for record in filter(None, records):
+        metadata, raw = record.split(b"\t", 1)
+        mode, _kind, oid = metadata.decode("ascii").split()
+        try:
+            path = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Refused(f"refusing {raw!r}: the name is not UTF-8") from None
+        if excluded(path, exclusions):
+            continue
+        parts = path.split("/")
+        for part in parts:
+            problem = component_problem(part)
+            if problem:
+                raise Refused(f"refusing {path!r}: {part!r} {problem}")
+        # Every prefix, so a folder that differs only in case is caught as well as a file.
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            other = seen.setdefault(prefix.casefold(), prefix)
+            if other != prefix:
+                raise Refused(f"refusing {path!r}: {prefix!r} and {other!r} differ only in case")
+        if mode not in ("100644", "100755"):
+            print(f"OMITTED non-regular tracked path: {path}", file=sys.stderr)
+            continue
+        files.append((path, mode, oid))
+    return files
+
+
+def export(dest: str, exclusions: list[str]) -> None:
+    files = tree(exclusions)
+    root = long_path(dest)
+    # One git process for every blob: a process per file costs seconds on Windows.
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as git:
+        for path, mode, oid in files:
+            git.stdin.write(oid.encode("ascii") + b"\n")
+            git.stdin.flush()
+            header = git.stdout.readline().split()   # <oid> blob <size>
+            if len(header) != 3 or header[1] != b"blob":
+                raise Refused(f"git cat-file could not read {path!r}")
+            content = git.stdout.read(int(header[2]))
+            git.stdout.read(1)   # the newline after each object
+            target = os.path.join(root, *path.split("/"))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as f:
+                f.write(content)
+            os.chmod(target, 0o755 if mode == "100755" else 0o644)
+        git.stdin.close()
+
+
+def remove(dest: str) -> None:
+    def writable(function, path, _exc):   # a read-only file blocks removal on Windows
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+    path = long_path(dest)
+    if not os.path.lexists(path):
+        return
+    if sys.version_info >= (3, 12):   # onerror, the 3.9 name, warns from 3.12
+        shutil.rmtree(path, onexc=writable)
+    else:
+        shutil.rmtree(path, onerror=writable)
+
+
+def main(argv: list[str]) -> int:
+    utf8_stdio()
+    if len(argv) == 2 and argv[0] == "--remove":
+        try:
+            remove(argv[1])
+        except OSError as exc:
+            print(f"cannot remove {argv[1]}: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    dest, rest = (argv[0], argv[1:]) if argv else ("", [])
+    flags, exclusions = rest[0::2], rest[1::2]
+    if not dest or dest.startswith("-") or len(flags) != len(exclusions) \
+            or any(flag != "--exclude" for flag in flags):
+        print("usage: codex_root_export.py <dest> [--exclude PATH]... | --remove <dest>",
+              file=sys.stderr)
+        return 64
+    try:
+        export(dest, exclusions)
+    except (Refused, OSError, subprocess.CalledProcessError) as exc:
+        print(str(exc), file=sys.stderr)
+        try:
+            remove(dest)
+        except OSError as cleanup:
+            print(f"cannot remove the partial export {dest}: {cleanup}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
