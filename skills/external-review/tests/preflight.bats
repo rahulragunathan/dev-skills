@@ -94,9 +94,9 @@ fake_agy_unavailable() { fake_agy 'echo "error: model is not available for your 
 @test "both reviewers ready: reports both and exits 0" {
   fake_codex_ready; fake_agy_ready
   run preflight --root "$TEST_TMP" --codex-model selected --gemini-model selected
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"codex"*"READY"* ]] || false
-  [[ "$output" == *"gemini"*"READY"* ]]
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"codex"*"READY"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }
 }
 
 @test "an exhausted account is reported as QUOTA, not as a model problem" {

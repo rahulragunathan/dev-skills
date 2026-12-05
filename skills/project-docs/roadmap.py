@@ -68,6 +68,7 @@ OPTIONAL_FIELDS = {"KI": ["Path", "Area"]}
 OLD_SPELLINGS = {"Almost always": "Almost Always"}
 
 TEMPLATES = pathlib.Path(__file__).resolve().parent
+WINDOWS = os.name == "nt"
 # The credential-shaped names external-review's capture.sh withholds; a test
 # keeps the two lists equal. check never opens a cited file of this shape, and
 # name_check.py imports the same screen.
@@ -100,8 +101,9 @@ def spelled(value: str | None) -> str | None:
 
 
 def credential_shaped(rel: str) -> bool:
-    """The rule capture.sh applies: the path or any folder above it matches."""
-    path = rel.lower()
+    """The rule capture.sh applies: the path or any folder above it matches. On Windows a
+    backslash separates folders too; on POSIX it is part of a name."""
+    path = rel.lower().replace("\\", "/") if WINDOWS else rel.lower()
     while path:
         if any(fnmatch.fnmatch(path, p) for p in SECRET_NAMES):
             return True

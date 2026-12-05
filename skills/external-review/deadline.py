@@ -59,7 +59,8 @@ def fully_qualified(folder: str) -> bool:
     """A PATH entry that names one folder wherever the process runs.
 
     On Windows `\\tools` (the current drive) and `C:tools` (the current folder on C:) do not,
-    though os.path.isabs() accepts the first before Python 3.13.
+    though os.path.isabs() accepts the first before Python 3.13. repo_manager.py keeps a copy,
+    since neither module imports a sibling.
     """
     if not WINDOWS:
         return os.path.isabs(folder)
@@ -70,6 +71,7 @@ def fully_qualified(folder: str) -> bool:
 
 
 def path_folders() -> list[str]:
+    """PATH's fully qualified entries, quotes stripped on Windows. repo_manager.py keeps a copy."""
     folders = []
     for entry in os.environ.get("PATH", "").split(";" if WINDOWS else os.pathsep):
         entry = entry.strip('"') if WINDOWS else entry

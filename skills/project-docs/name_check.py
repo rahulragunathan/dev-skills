@@ -33,6 +33,8 @@ from roadmap import FILES, FRAGMENT, LINK, SECRET_NAMES, credential_shaped, fenc
 
 Finding = collections.namedtuple("Finding", "path line kind name reason")
 
+WINDOWS = os.name == "nt"
+
 INTERPRETERS = {"python3", "python", "bash", "sh", "node"}
 ID = re.compile(rf"({'|'.join(FILES)})-\d+")
 # An ID is declared by its entry's anchor in a detail file, or named in CHANGELOG.
@@ -121,9 +123,10 @@ class Repo:
 
     def through_symlink(self, rel: str) -> bool:
         """True when the path, or any folder on the way to it from the root, is a symlink.
-        Compared part by part, not by realpath, which on Windows also expands short names."""
+        Compared part by part, not by realpath, which on Windows also expands short names. On
+        Windows a backslash separates parts too; on POSIX it is part of a file name."""
         path = self.root
-        for part in rel.split("/"):
+        for part in re.split(r"[\\/]" if WINDOWS else "/", rel):
             path = path / part
             if path.is_symlink():
                 return True
