@@ -129,10 +129,10 @@ teardown() { teardown_capture_env; }
   # or if the guard is the block's last command and returns its own status.
   printf 'unreadable\n' > locked.txt
   git add -A && git commit -qm locked
-  chmod 000 locked.txt
+  make_unreadable locked.txt
 
   run bash "$CAPTURE" repo "$OUT"
-  chmod 644 locked.txt
+  make_readable locked.txt
   [ "$status" -eq 1 ]
   [[ "$output" == *"do not send this bundle"* ]]
 }
@@ -484,4 +484,69 @@ SH
     refute_canary
     withheld_for "$name" "credential"
   done
+}
+
+# --- KI-152 ----------------------------------------------------------------
+
+@test "phase: a HEAD moved between capture's steps changes nothing in the bundle" {
+  # Fails if phase mode resolves base...HEAD at each step, so the manifest comes from one commit
+  # and the patch from another (here HEAD moves after the first listing).
+  git branch base
+  printf 'change\n' >> kept.txt && git commit -qam change
+  local blob tree late
+  blob="$(printf 'LATE-CONTENT\n' | git hash-object -w --stdin)"
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git read-tree HEAD
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git update-index --add --cacheinfo "100644,$blob,late.txt"
+  tree="$(GIT_INDEX_FILE="$TEST_TMP/late.idx" git write-tree)"
+  late="$(git commit-tree "$tree" -p HEAD -m late)"
+  mkdir -p "$TEST_TMP/gitwrap"
+  cat > "$TEST_TMP/gitwrap/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" --others "*) [ -e "$TEST_TMP/moved" ] || { "$(command -v git)" update-ref HEAD $late; : > "$TEST_TMP/moved"; } ;; esac
+exec "$(command -v git)" "\$@"
+SH
+  chmod +x "$TEST_TMP/gitwrap/git"
+  PATH="$TEST_TMP/gitwrap:$PATH" run bash "$CAPTURE" phase "$OUT" base
+  [ -e "$TEST_TMP/moved" ] || { echo "HEAD never moved"; false; }
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! grep -q 'LATE-CONTENT' "$OUT/bundle.txt" || false
+  grep -q '^+change' "$OUT/bundle.txt" || false
+}
+
+@test "repo: a name ending in a newline is withheld and its neighbour's bytes stay out" {
+  # Fails if command substitution strips the newline, so capture reads the file named without it
+  # and sends that neighbour's bytes under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  printf 'NEIGHBOUR-BYTES\n' > near.txt
+  printf 'own bytes\n' > "near.txt
+"
+  printf 'cr\n' > "$(printf 'carriage\rreturn.txt')"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
+  withheld_for "near.txt" "newline" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+  withheld_for "carriage" "newline" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
+@test "phase: a text change hidden by -diff is withheld, not counted as reviewed" {
+  # Fails if a file whose diff attribute is unset reaches the bundle as "Binary files differ"
+  # and is counted as captured, though the reviewers never saw the change.
+  git branch base
+  printf 'hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > hidden.txt
+  git add -A && git commit -qm hidden
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+  ! grep -q 'Binary files' "$OUT/bundle.txt" || { cat "$OUT/bundle.txt"; false; }
+}
+
+@test "a link planted where an output file goes is refused, and its target is untouched" {
+  # Fails if capture writes its bundle through whatever already sits at the artifact's path.
+  printf 'VICTIM\n' > "$TEST_TMP/victim.txt"
+  ln -s "$TEST_TMP/victim.txt" "$OUT/bundle.txt"
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/victim.txt")" = VICTIM ] || false
 }

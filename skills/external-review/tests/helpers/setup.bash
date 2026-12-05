@@ -22,6 +22,13 @@ setup_capture_env() {
   git init -q -b main .
   git config user.email t@example.invalid
   git config user.name  Test
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+    # Git Bash's ln -s copies unless told otherwise, and the copy carries the canary: make real
+    # links, which git stages as links, and allow paths past 260 characters.
+    export MSYS=winsymlinks:nativestrict
+    git config core.symlinks true
+    git config core.longpaths true ;;
+  esac
   printf 'hello\n' > kept.txt
   git add -A && git commit -qm base
 }
@@ -30,6 +37,25 @@ teardown_capture_env() {
   cd / || true
   [ -n "${TEST_TMP:-}" ] && chmod -R u+w "$TEST_TMP" 2>/dev/null
   [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"
+}
+
+# make_unreadable FILE / make_readable FILE: chmod 000 does not stop a read on Windows; a deny
+# entry for this account does.
+make_unreadable() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$1")" /deny "$(whoami_sid):(R)" >/dev/null ;;
+    *) chmod 000 "$1" ;;
+  esac
+}
+make_readable() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$1")" /remove:d "$(whoami_sid)" >/dev/null ;;
+    *) chmod 644 "$1" ;;
+  esac
+}
+whoami_sid() {
+  printf '*%s' "$(MSYS_NO_PATHCONV=1 "$(cygpath -u "$SYSTEMROOT")/System32/whoami.exe" /user /fo csv /nh \
+    | cut -d, -f2 | tr -d '"\r')"
 }
 
 # Count NUL-delimited records in a file.
