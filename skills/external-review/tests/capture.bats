@@ -316,6 +316,18 @@ refute_canary() {
   grep -q '1 excluded' "$OUT/counts.txt"
 }
 
+@test "an --exclude that matches nothing is refused, and no bundle is written" {
+  # Fails if a mistyped exclusion is ignored: the area it meant stays in the bundle while the
+  # caller believes it was kept out.
+  mkdir -p skills/held
+  printf 'HELD-CONTENT\n' > skills/held/notes.md
+  git add -A && git commit -qm held
+  run bash "$CAPTURE" --exclude skills/hled repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"MATCHES NOTHING"* ]] || { echo "$output"; false; }
+  [ ! -e "$OUT/bundle.txt" ] || false
+}
+
 @test "phase: --exclude keeps a named directory out of the diff" {
   mkdir -p skills/held
   printf 'HELD-CONTENT\n' > skills/held/notes.md
@@ -532,7 +544,7 @@ SH
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
   # Both records: the newline inside the first name splits it across lines, so count reasons.
-  [ "$(tr '\0' '\n' < "$OUT/withheld.txt" | grep -c 'ends in a newline')" -eq 2 ] \
+  [ "$(tr '\0' '\n' < "$OUT/withheld.txt" | grep -c 'holds a newline')" -eq 2 ] \
     || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
 }
 
@@ -571,4 +583,19 @@ SH
   run bash "$CAPTURE" repo "$OUT"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
   [ "$(cat "$TEST_TMP/victim.txt")" = VICTIM ] || false
+}
+
+@test "repo: a folder whose name ends in a newline keeps its neighbour's bytes out" {
+  # Fails if only a trailing newline on the whole path is refused: dirname then strips the one
+  # ending the folder's name, and capture reads the neighbour folder's file under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  mkdir -p near "near
+"
+  printf 'NEIGHBOUR-BYTES\n' > near/f.txt
+  printf 'own bytes\n' > "near
+/f.txt"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
 }

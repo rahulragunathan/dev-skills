@@ -29,10 +29,10 @@
 set -uo pipefail
 case "${1:-}" in -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 
-EXTRA_EXCL=()
+EXTRA_EXCL=() EXTRA_RAW=()
 while [ "${1:-}" = "--exclude" ]; do
   [ -n "${2:-}" ] || { echo "--exclude needs a pathspec"; exit 1; }
-  EXTRA_EXCL+=(":(top,exclude)$2")
+  EXTRA_EXCL+=(":(top,exclude)$2"); EXTRA_RAW+=("$2")
   shift 2
 done
 
@@ -48,6 +48,14 @@ if [ -n "$REPO_TOP" ]; then
   REPO_PHYS="$(cd -- "$REPO_TOP" && pwd -P)" || { echo "CANNOT RESOLVE REPO ROOT"; exit 1; }
 else
   REPO_PHYS="$(pwd -P)"
+fi
+# An exclusion must match something, tracked or on disk: a typo would leave the area in the
+# bundle while the caller believes it was kept out. (Plan mode refuses --exclude below.)
+if [ -n "$REPO_TOP" ] && [ "$MODE" != plan ]; then
+  for e in ${EXTRA_RAW[@]+"${EXTRA_RAW[@]}"}; do
+    [ -n "$(git -C "$REPO_PHYS" ls-files -- ":(top)$e" 2>/dev/null)" ] || [ -e "$REPO_PHYS/$e" ] \
+      || { echo "EXCLUSION MATCHES NOTHING: $e"; exit 1; }
+  done
 fi
 ALLOWED_ROOTS=("$REPO_PHYS")
 POLICY_ROOT="$REPO_PHYS"
@@ -139,10 +147,11 @@ is_binary() {
 #   2  the parent does not resolve, which the caller decides how to read
 contained() {
   local f="$1" d ok=0 r
-  # Command substitution drops a trailing newline, so the name would resolve to its neighbour
-  # without one; a carriage return can do the same where the shell reads a line.
+  # Command substitution drops a trailing newline, from the whole name or from a folder in it
+  # (dirname), so the name would resolve to its neighbour; a carriage return can do the same
+  # where the shell reads a line.
   case "$f" in
-    *$'\n'|*$'\r'*) withhold "$f" "name ends in a newline or holds a carriage return"; return 1 ;;
+    *$'\n'*|*$'\r'*) withhold "$f" "name holds a newline or a carriage return"; return 1 ;;
   esac
   case "$f" in /*) CAPTURE_PATH="$f" ;; *) CAPTURE_PATH="$REPO_PHYS/$f" ;; esac
   d="$(cd -- "$(dirname -- "$CAPTURE_PATH")" 2>/dev/null && pwd -P)" || return 2
@@ -267,6 +276,8 @@ case "$MODE" in
     # exclusion to remove. Accepting the flag silently would let a caller
     # believe a scope exclusion was applied when none was.
     [ "${#EXTRA_EXCL[@]}" -eq 0 ] || { echo "--exclude does not apply in plan mode"; exit 1; }
+    # dirname and basename below would drop a newline that ends a part of the name.
+    case "$ARG" in *$'\n'*|*$'\r'*) echo "a plan path holding a newline or a carriage return is refused"; exit 1 ;; esac
     pdir="$(cd -- "$(dirname -- "$ARG")" 2>/dev/null && pwd -P)" \
       || { echo "PLAN DIRECTORY UNREADABLE"; exit 1; }
     # Resolve to an absolute path here, so a relative plan argument is read from

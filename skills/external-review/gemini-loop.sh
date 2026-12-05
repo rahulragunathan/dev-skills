@@ -53,6 +53,9 @@ RUNGS="$(MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/rungs.py")" "$(n
   || { echo "${RUNGS:-cannot read the rung file at $DIR/rungs}"; exit 1; }
 set -f   # the rungs are split on spaces, never globbed
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
+# agy starts in the scratchpad, never in the folder the review was run from: it reads a
+# workspace's own rules into the session, and the repository's would then steer the review.
+DIR="$(cd -- "$DIR" && pwd)" || { echo "cannot enter the scratchpad $DIR — not run"; exit 1; }
 
 for f in agy_stream.py deadline.py preflight.sh; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside gemini-loop.sh in $here"; exit 1; }
@@ -74,9 +77,11 @@ if [ "$TIMEOUT" -gt 120 ]; then PRINT=$((TIMEOUT - 60)); else PRINT=$((TIMEOUT *
 [ "$PRINT" -ge 1 ] || PRINT=1
 
 # The output contract: a numbered findings list, or the single line No findings. Anything else
-# answered something other than the review. Markdown before the number (**1., ### 1., - 1.) is how
-# models write the list, so it counts.
-listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)]([[:space:]]|$))' -- "$1"; }
+# answered something other than the review. Markdown around the number (**1., **1.**, ### 1., - 1.)
+# is how models write the list, so it counts.
+listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)][*_]*([[:space:]]|$))' -- "$1"; }
+
+unavailable_phrase() { grep -iE 'not supported|unknown model|is not available|entitle' "$ERR" >/dev/null; }
 
 for m in $RUNGS; do
   OUT="${BASE}_$m.txt"
@@ -86,23 +91,29 @@ for m in $RUNGS; do
   case "$m" in *-high|*-xhigh|*-max|*-medium) EFFORT_FLAG=() ;; *) EFFORT_FLAG=(--effort high) ;; esac
   rc=0
   date +%s > "${OUT%.txt}.start"   # progress.sh dates the attempt from this, not from stderr
-  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/deadline.py")" "$TIMEOUT" agy \
+  ( cd -- "$DIR" && MSYS_NO_PATHCONV=1 exec python3 -I -X utf8 "$(native "$here/deadline.py")" "$TIMEOUT" agy \
     --input-format stream-json --output-format stream-json --model "$m" ${EFFORT_FLAG[@]+"${EFFORT_FLAG[@]}"} \
-    --settings "$(native "$SETTINGS")" --print-timeout "${PRINT}s" < "$REQUEST" > "$PART" 2> "$ERR" || rc=$?
+    --settings "$(native "$SETTINGS")" --print-timeout "${PRINT}s" ) < "$REQUEST" > "$PART" 2> "$ERR" || rc=$?
   if [ "$rc" = 124 ]; then
     # The state goes first, so a set-aside answer is never seen without it.
     echo cut-off > "$STATE"; mv "$PART" "${OUT%.txt}.partial"
     echo "$m: no answer within ${TIMEOUT}s — the pair is Failed; classify per Failure handling"; break
   fi
+  unavailable=0; unavailable_phrase && unavailable=1
   if [ "$rc" = 0 ] && [ -s "$PART" ]; then
     vrc=0; VERDICT="$(stream_py verdict "$(native "$PART")" "$(native "$ERR")" "$(native "$OUT")")" || vrc=$?
     [ "$vrc" != 0 ] || listed "$OUT" || { vrc=1; VERDICT="no findings list or No findings."; }
     if [ "$vrc" = 0 ]; then mv "$PART" "${OUT%.txt}.stream"; echo done > "$STATE"; break; fi
-    if [ "$vrc" = 2 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
-    rm -f -- "$OUT"; mv "$PART" "${OUT%.txt}.partial"   # an incomplete answer is not coverage
-    echo "$m: incomplete answer (${VERDICT:-no verdict}) — the pair is Failed; classify per Failure handling"; break
+    rm -f -- "$OUT"   # an incomplete answer is not coverage
+    # A stream that fails the rule can carry agy's availability error on stderr, as a failed
+    # exit does: that goes to the confirming probe below. Anything else ends the ladder here.
+    if [ "$vrc" = 2 ] || [ "$unavailable" = 0 ]; then
+      if [ "$vrc" = 2 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
+      mv "$PART" "${OUT%.txt}.partial"
+      echo "$m: incomplete answer (${VERDICT:-no verdict}) — the pair is Failed; classify per Failure handling"; break
+    fi
   fi
-  if grep -iE 'not supported|unknown model|is not available|entitle' "$ERR" >/dev/null; then
+  if [ "$unavailable" = 1 ]; then
     # stderr can quote a refusal from the material under review, so a probe of this rung confirms it.
     CONFIRMED=""
     while read -r who model result; do

@@ -152,3 +152,32 @@ assert sorted(p["deny"]) == sorted(["read_file(*)", "write_file(*)", "command(*)
     "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]), p["deny"]
 PY
 }
+
+# verdict_on <bytes as printf %b>: the verdict on a stream written here.
+verdict_on() {
+  printf '%b' "$1" > "$TEST_TMP/s.ndjson"
+  run python3 -I -X utf8 "$AGY_STREAM" verdict "$TEST_TMP/s.ndjson" "$TEST_TMP/empty.err" "$TEST_TMP/answer"
+}
+
+@test "an answer holding a Unicode line separator is one record" {
+  # Fails if the stream is split on every Unicode line break, so a valid result whose response
+  # holds U+2028 is read as two lines that are not JSON, and the review is lost.
+  verdict_on '{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"No findings.\xe2\x80\xa8"}}\n'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = done ] || false
+}
+
+@test "a stream that is not UTF-8 fails, and is not repaired into an answer" {
+  # Fails if bytes that are not UTF-8 are replaced with U+FFFD and the damaged answer accepted.
+  verdict_on '{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"No findings. \xff"}}\n'
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/answer" ]
+}
+
+@test "a step_update that is not an object fails the answer without a traceback" {
+  # Fails if a malformed event crashes the parser (an uncaught AttributeError) instead of
+  # failing the completion rule.
+  verdict_on '{"event":"step_update","step_update":"x"}\n{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"No findings."}}\n'
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" != *Traceback* ]] || { echo "$output"; false; }
+}

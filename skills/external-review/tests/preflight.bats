@@ -283,7 +283,7 @@ printf "%s\\n" "$@" > "$TEST_TMP/codex-args"\
 printf '%s\n' "$@" > "$TEST_TMP/failure-probe-args"
 SH
   install_fake codex
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
+  python3 -X utf8 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
 import pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
 code = fence(sys.argv[1], 'failure-probe')
@@ -291,7 +291,7 @@ skill_dir = str(pathlib.Path(sys.argv[1]).resolve().parent)
 for k, v in (('<slug>', 'selected'), ('<effort>', 'high'), ('<the root codex-root.sh printed>', sys.argv[3]),
              ('${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}', skill_dir)):
     code = code.replace(k, v)
-pathlib.Path(sys.argv[2]).write_text(code)
+open(sys.argv[2], 'w', encoding='utf-8', newline='\n').write(code)   # bash reads LF
 PY
   run bash "$TEST_TMP/probe.sh"
   [ "$status" -eq 0 ]
@@ -864,7 +864,8 @@ loop_fixture() {
   # Fails if any of the three readers lets a rung with a glob, a slash or a leading dash reach a
   # file name or a CLI, or reads a rung file missing a reviewer's line as an empty ladder.
   for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; install_fake "$t"; done
-  mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$BATS_TEST_DIRNAME/../rungs.py" "$TEST_TMP/er/"
+  mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$BATS_TEST_DIRNAME/../"{rungs,deadline,agy_stream}.py "$TEST_TMP/er/"
+  # Every helper the loops check for is here, so a rung the reader let through would reach a fake.
   printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$TEST_TMP/er/preflight.sh"
   cd "$TEST_TMP"; touch m1   # a glob rung m* would expand to this name
   for rungs in 'codex \ngemini ../../victim\n' 'codex m*\ngemini \n' 'codex -x:high\ngemini \n' 'codex m1:high\n'; do
@@ -1063,7 +1064,7 @@ readers_refuse() {
   # aside as failed: models write the list that way, and the pass then loses its coverage.
   loop_fixture 'codex m1:high\ngemini \n'
   local answer
-  for answer in '**1. Missing guard** in store.py\n' '### 1. A finding\n' '- 1. A finding\n' '**No findings.**\n'; do
+  for answer in '**1. Missing guard** in store.py\n' '**1.** Missing guard\n' '### 1. A finding\n' '- 1. A finding\n' '**No findings.**\n'; do
     # printf --: the answer is the fake's format string, and one opening with - is not an option.
     printf '#!/bin/sh\nfor a; do case "$prev" in -o) printf -- "%s" > "$a";; esac; prev="$a"; done\ncat > /dev/null\n' "$answer" > "$BIN/codex"
     install_fake codex
@@ -1102,7 +1103,7 @@ readers_refuse() {
 @test "the documented failure probe ends at its deadline" {
   # Fails if the probe runs codex directly, so a hung probe holds the session (KI-159).
   printf '#!/bin/sh\nsleep 30\n' > "$BIN/codex"; install_fake codex
-  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
+  python3 -X utf8 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
 code = fence(sys.argv[1], 'failure-probe')
@@ -1111,10 +1112,50 @@ assert 'deadline.py" 120 ' in code, code
 for k, v in (('<slug>', 'selected'), ('<effort>', 'high'), ('<the root codex-root.sh printed>', sys.argv[3]),
              ('${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}', skill_dir), ('deadline.py" 120 ', 'deadline.py" 2 ')):
     code = code.replace(k, v)
-pathlib.Path(sys.argv[2]).write_text(code)
+open(sys.argv[2], 'w', encoding='utf-8', newline='\n').write(code)   # bash reads LF
 PY
   local started=$SECONDS
   run bash "$TEST_TMP/probe.sh"
   [ "$status" -eq 124 ] || { echo "$status $output"; false; }
   [ "$((SECONDS - started))" -lt 15 ]
+}
+
+# --- from the phase's external review (pass 1) -------------------------------------------
+
+@test "the Gemini loop downshifts when a run that exits 0 reports an unavailable model" {
+  # Fails if agy exits 0 with an ERROR result and an availability message on stderr, and the
+  # loop records the rung failed and stops: the probe calls that rung UNAVAILABLE, so the next
+  # rung should answer.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'if [ "$MODEL" = gemini-4-neon-high ]; then echo "error: model is not supported" >&2; printf "%s\n" "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"ERROR\",\"response\":\"\"}}"; return 0; fi; echo "No findings.";'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = unavailable ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-argon-high.state")" = done ] || { echo "$output"; false; }
+}
+
+@test "agy runs outside the caller's folder, so it loads no workspace rules from there" {
+  # Fails if the loop or the probe starts agy in the folder the review was run from (the
+  # repository), where agy reads the workspace's own rules into the session.
+  mkdir -p "$TEST_TMP/repo" && touch "$TEST_TMP/repo/WORKSPACE-MARKER"
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop '[ -e WORKSPACE-MARKER ] && touch "$TEST_TMP/SAW-WORKSPACE"; [ "$PROMPT" = "Reply with the single word: ready" ] && { echo ready; return 0; }; echo "No findings.";'
+  cd "$TEST_TMP/repo"
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = done ] || { echo "$output"; false; }
+  run preflight --gemini-model gemini-4-neon-high
+  [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/SAW-WORKSPACE" ] || false
+}
+
+@test "the Codex loop ends a run past its bound" {
+  # Fails if codex runs outside deadline.py, so a hung review holds the loop with no bound and
+  # leaves its process tree behind.
+  loop_fixture 'codex m1:high\ngemini \n'
+  printf '#!/bin/sh\ncat > /dev/null\nsleep 30\n' > "$BIN/codex"; install_fake codex
+  local started=$SECONDS
+  run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
+    --attempt 1 --prompt-file "$SP/codex_prompt.txt" --timeout 3
+  [ "$((SECONDS - started))" -lt 15 ] || { echo "took $((SECONDS - started))s: $output"; false; }
+  [ "$(cat "$SP/codex_phase_p1_c1_a1_m1_high.state")" = cut-off ] || { echo "$output"; false; }
+  [ ! -s "$SP/codex_phase_p1_c1_a1_m1_high.txt" ]
 }

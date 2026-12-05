@@ -87,7 +87,12 @@ def judge(stream: bytes, err: str) -> tuple[int, str, str]:
     """(code, reason, answer) for one finished agy run."""
     if CUT_OFF.search(err):
         return CUT, "agy reported a print timeout and returned a partial answer", ""
-    lines = stream.decode("utf-8", errors="replace").splitlines()
+    # Records end at a newline byte only: str.splitlines() would also break at U+2028 and other
+    # Unicode line breaks, which JSON allows unescaped inside a string.
+    try:
+        lines = stream.decode("utf-8").split("\n")
+    except UnicodeDecodeError:
+        return FAILED, "the stream is not UTF-8", ""
     result, seen_result, tool_ran = None, False, None
     for number, line in enumerate(lines, 1):
         if not line.strip():
@@ -105,6 +110,8 @@ def judge(stream: bytes, err: str) -> tuple[int, str, str]:
             result, seen_result = event.get("result"), True
         elif kind == "step_update":
             step = event.get("step_update") or {}
+            if not isinstance(step, dict):
+                return FAILED, f"line {number} has a step_update that is not an object", ""
             if step.get("step_type") == "tool" and step.get("state") == "DONE":
                 tool_ran = tool_ran or step.get("tool_name") or "a tool"
     if tool_ran:

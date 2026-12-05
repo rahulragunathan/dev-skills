@@ -83,6 +83,7 @@ stream_py() { MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$HERE/agy_stream.
 
 python3 -I -X utf8 "$HERE/scratchpad.py" ensure "$PAD" || exit 1
 TMP="$(mktemp -d "$PAD/preflight.XXXXXX")" || { echo "CANNOT CREATE TEMP DIR"; exit 1; }
+TMP="$(cd -- "$TMP" && pwd)" || { echo "CANNOT ENTER TEMP DIR"; exit 1; }
 trap 'python3 -I -X utf8 "$HERE/scratchpad.py" remove "$TMP"' EXIT
 
 PROBE='Reply with the single word: ready'
@@ -170,9 +171,10 @@ probe() {
       # An id with an effort suffix carries its own, and agy refuses a second
       # one; a suffix-less id is told high, exactly as the review loop does.
       case "$model" in *-high|*-xhigh|*-max|*-medium) EFFORT=() ;; *) EFFORT=(--effort high) ;; esac
-      MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$RUNNER")" "$DEADLINE" agy --input-format stream-json \
-        --output-format stream-json --model "$model" ${EFFORT[@]+"${EFFORT[@]}"} \
-        --settings "$(native "$TMP/settings.json")" --print-timeout "${DEADLINE}s" \
+      # Started in the temporary folder, so agy reads no workspace rules from the caller's.
+      ( cd -- "$TMP" && MSYS_NO_PATHCONV=1 exec python3 -I -X utf8 "$(native "$RUNNER")" "$DEADLINE" agy \
+        --input-format stream-json --output-format stream-json --model "$model" ${EFFORT[@]+"${EFFORT[@]}"} \
+        --settings "$(native "$TMP/settings.json")" --print-timeout "${DEADLINE}s" ) \
         > "$TMP/gemini.stream" 2> "$ERR" < "$TMP/probe.json"
     fi
     rc=$?

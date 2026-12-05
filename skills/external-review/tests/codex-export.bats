@@ -100,3 +100,35 @@ export_head() {
   [ "$status" -eq 0 ] || { echo "$stderr"; false; }
   [ -f "$TEST_TMP/drive-dest/kept.txt" ] || { ls "$TEST_TMP"; false; }
 }
+
+# git_spy <script body>: put a native git first on PATH that runs the body, then the real git.
+git_spy() {
+  local real; real="$(command -v git)"
+  mkdir -p "$TEST_TMP/spy"
+  { printf '#!/usr/bin/env bash\n%s\n' "$1"; printf 'exec %q "$@"\n' "$real"; } > "$TEST_TMP/spy/git"
+  python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/native-fakes.py" "$TEST_TMP/native" git >/dev/null
+  export FAKE_BIN="$TEST_TMP/spy"
+  if windows; then FAKE_BASH="$(cygpath -w "$(command -v bash)")"; export FAKE_BASH; fi
+}
+
+@test "the exporter does not start git from inside the repository" {
+  # Fails if the exporter runs git with the repository as its working folder: on Windows a
+  # program named git.exe committed at the repository's root then runs before the one on PATH.
+  git_spy '[ -e .git ] && touch "$TEST_TMP/GIT-IN-REPO"'
+  printf 'x\n' > a.md && git add a.md && git commit -qm a
+  PATH="$TEST_TMP/native/bin:$PATH" run --separate-stderr export_head
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  [ -f "$DEST/a.md" ] || false
+  [ ! -e "$TEST_TMP/GIT-IN-REPO" ] || false
+}
+
+@test "--remove refuses a link, and leaves what it points to as it was" {
+  # Fails if removal follows a link: rmtree refuses it, and the error handler then changes the
+  # target's mode and reports success with the link still there.
+  windows && skip "a POSIX link; Windows junctions are refused by the scratchpad check"
+  mkdir -m 755 "$TEST_TMP/target"; ln -s "$TEST_TMP/target" "$TEST_TMP/link"
+  run --separate-stderr python3 -I -X utf8 "$EXPORTER" --remove "$TEST_TMP/link"
+  [ "$status" -eq 1 ] || { echo "$status $stderr"; false; }
+  [ -L "$TEST_TMP/link" ] || false
+  [ "$(stat -c %a "$TEST_TMP/target" 2>/dev/null || stat -f %Lp "$TEST_TMP/target")" = 755 ] || false
+}

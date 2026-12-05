@@ -197,7 +197,7 @@ not member by member.
 **Likelihood:** Likely
 **Path:** Happy Path
 **Area:** Code
-**Where:** [codex-loop.sh](../skills/external-review/codex-loop.sh) — `codex exec -C "$ROOT"`
+**Where:** [codex-loop.sh](../skills/external-review/codex-loop.sh) — `-C "$(native "$ROOT")"`
 
 ### What Happens
 
@@ -427,6 +427,9 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The Claude Code snapshot is writable, so a session can change a helper and pass with the
   edited copy; a failed cleanup of the work folder is not reported. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (review of the snapshot change).
+- The agy canary counts as refused when the file is absent, though a session that skipped the
+  write leaves it absent too; `same_rc` reads a result file `check_rc` already refused.
+  Source: gpt-6.2-sol:high (sol-16, sol-17).
 
 ### Steps To Reproduce
 
@@ -589,6 +592,62 @@ validate every policy row and the reply envelope; read `manualQueueOnly`; publis
 record in a new closed thread; check the organisation name against Azure's rules.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review pass 3, Azure DevOps support 2026-12-01.
+
+---
+
+<a id="ki-177"></a>
+
+## KI-177 — Windows hardening gaps in external-review's scratchpad and launches
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [scratchpad.py](../skills/external-review/scratchpad.py) — `owner = re.search(r"O:` · [deadline.py](../skills/external-review/deadline.py) — `def run_windows(` · [discovery.sh](../skills/external-review/discovery.sh) — `if models="$(agy models`
+
+### What Happens
+
+A grouped entry: what the Windows scratchpad and process checks do not yet catch.
+
+- The owner check never runs on Windows: `icacls /save` writes the access list without the
+  owner, so `O:` is absent and a pad another account created and owns passes `ensure`.
+  Source: gpt-6.2-sol:high (sol-4), gemini-4-neon-high (neon-c2-1).
+- A new Windows pad is created with the parent's access and locked a moment later; the rung
+  file, capture's outputs and the export destination are checked and then opened by name.
+  Source: gpt-6.2-sol:high (sol-5), gemini-4-neon-high (neon-c2-7, neon-c2-9).
+- The access-list parser refuses a private folder whose SACL carries flags and no entries
+  (`S:AI`), as an elevated session can show; `remove` on Windows uses no `\\?\` path, so a
+  long path is reported as already gone, and a read-only file blocks it; an empty `SystemRoot`
+  makes `System32\icacls.exe` relative. Source: gemini-4-neon-high (neon-c2-5, neon-c2-6,
+  neon-c2-8).
+- `deadline.py` on Windows returns 124 before the child has gone, so the caller's `mv` can meet a
+  file still held; it accepts `inf` seconds and a drive-relative name such as `C:codex.exe`.
+  Source: gemini-4-neon-high (neon-c1-10, neon-c1-11).
+- `discovery.sh` runs `agy models` outside `deadline.py`, so a hung listing has no bound and a
+  non-native `agy` is not refused there. Source: gpt-6.2-sol:high (sol-2), gemini-4-neon-high
+  (neon-c1-2).
+- A Git Bash session that exports `MSYS_NO_PATHCONV=1` breaks the calls that rely on Git Bash
+  converting a path for native Python. Source: gemini-4-neon-high (neon-c1-4, neon-c4-4).
+
+### Steps To Reproduce
+
+1. On Windows, as account B, create `C:\Temp\pad` and grant only account A's SID full access.
+2. As account A, run `scratchpad.py ensure C:\Temp\pad`.
+3. It exits 0; it should refuse a pad owned by another account, since B can rewrite the list.
+
+### Example Scenario
+
+On a shared Windows machine, another user pre-creates the scratchpad folder a review will use
+and later grants themselves access to the bundle and the answers.
+
+### Notes For A Fix
+
+Read the owner and the list with `GetNamedSecurityInfoW` through `ctypes`, and create the pad
+with its final descriptor (`CreateDirectoryW` with security attributes). Wait for the job's
+processes to end before `deadline.py` returns, require a finite bound, and route `agy models`
+through `deadline.py`.
+
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review, external-review on Windows 2026-12-05.
 
 ---
 
@@ -765,6 +824,19 @@ One small parser, imported by the rest; this repository already has three caller
   folder is an export, so a wrong placeholder can remove the whole scratchpad.
 - `capture.sh` withholds an empty file as binary, because Perl's `-B` is true for an empty
   file. It fails closed: the file is counted as withheld, never sent.
+- `capture.sh` accepts a file whose named diff driver is set `binary`, which still reaches the
+  bundle as `Binary files differ`, and reads a failed `git check-attr` as no attribute.
+  Source: gpt-6.2-sol:high (sol-7), gemini-4-neon-high (neon-c1-12).
+- The export compares names by case only, so two Unicode normalizations of one name collide on
+  APFS; it does not check the blob size `git cat-file` declares or git's exit status, so an
+  interrupted read can leave a short file. Source: gpt-6.2-sol:high (sol-9, sol-10),
+  gemini-4-neon-high (neon-c1-9).
+- `codex-root.sh` calls `cygpath -u` for a destination shaped like `a:/out` without checking it
+  exists, which fails on POSIX. Source: gemini-4-neon-high (neon-c1-14).
+- The loops' output check accepts a numbered line anywhere in the answer, a fenced example
+  included; a Gemini run that exits 0 with no stream is recorded failed, not cut off, when
+  stderr says it timed out; `progress.sh` flags a run past 25 minutes whatever its bound.
+  Source: gpt-6.2-sol:high (sol-11, sol-14), gemini-4-neon-high (neon-c1-6).
 
 ### Steps To Reproduce
 
@@ -860,6 +932,12 @@ production boundaries.
 - Pass 2's tests do not reach `--` in the name check, the Codex cleanup's new position, or the
   `codex-review.sh` and `red-check.sh` fixes of that pass; the rung test dropped its message
   assertions. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 3).
+- From the 2.8.0 review: the Windows UNK-07 test queries the live OSV service; the scratchpad
+  tests read English `icacls` output and assume a permissive umask; `scratchpad.bats` and
+  `codex-ladder.bats` fake `agy` with a bash script a Windows host with `agy.exe` would bypass;
+  `deadline.bats` covers one of three job-setup failures and no relative PATH entry;
+  `test_scratchpad_acl.py` asserts a bare `Refused`; the FIFO, print-timeout and output-contract
+  tests skip their exit status. Source: gpt-6.2-sol:high, gemini-4-neon-high (neon-c3 to neon-c6).
 
 ### Steps To Reproduce
 

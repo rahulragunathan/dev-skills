@@ -2,11 +2,13 @@
 # codex-loop.sh — run one Codex review attempt down the ladder discovery.sh wrote.
 #
 #   bash codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A
-#                      --prompt-file FILE
+#                      --prompt-file FILE [--timeout S]
 #
 # Reads the `codex` line of DIR/rungs through rungs.py, beside this script. Runs each rung
 # read-only in ROOT, the export codex-root.sh prepared, and writes
-# DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,start,state}. An attempt is done only when
+# DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,start,state}. Each run is bounded by
+# deadline.py, beside this script, at S seconds (default 3600), which ends codex and everything it
+# started; a run past it is cut-off. An attempt is done only when
 # its answer is a findings list or `No findings.`, as the output contract asks. It downshifts
 # only when the log's own ERROR line names this rung as unavailable and preflight.sh, beside
 # this script, confirms it.
@@ -19,9 +21,9 @@ set -uo pipefail
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # A native program reads a Windows path; Git Bash's own paths mean nothing to it.
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
-usage() { echo "usage: codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A --prompt-file FILE" >&2; exit 64; }
+usage() { echo "usage: codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A --prompt-file FILE [--timeout S]" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
-DIR="" ROOT="" MODE="" N="" CHUNK="" ATTEMPT="" PROMPT_FILE=""
+DIR="" ROOT="" MODE="" N="" CHUNK="" ATTEMPT="" PROMPT_FILE="" TIMEOUT=3600
 while [ $# -gt 0 ]; do
   case "$1" in
     --scratchpad) val "${2-}"; DIR="$2"; shift 2 ;;
@@ -31,6 +33,7 @@ while [ $# -gt 0 ]; do
     --chunk) val "${2-}"; CHUNK="$2"; shift 2 ;;
     --attempt) val "${2-}"; ATTEMPT="$2"; shift 2 ;;
     --prompt-file) val "${2-}"; PROMPT_FILE="$2"; shift 2 ;;
+    --timeout) val "${2-}"; TIMEOUT="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) usage ;;
   esac
@@ -38,6 +41,7 @@ done
 [ -n "$DIR" ] && [ -n "$MODE" ] && [ -n "$N" ] && [ -n "$CHUNK" ] && [ -n "$ATTEMPT" ] && [ -n "$PROMPT_FILE" ] || usage
 # These go into file names, so they are plain words.
 case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
+case "$TIMEOUT" in *[!0-9]*|0*) usage ;; esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
 rm -f -- "$DIR"/codex_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
   || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
@@ -51,12 +55,14 @@ set -f   # the rungs are split on spaces, never globbed
 # A readable file with some text that is not whitespace.
 [ -f "$PROMPT_FILE" ] && [ -r "$PROMPT_FILE" ] && grep -q '[^[:space:]]' -- "$PROMPT_FILE" \
   || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
-[ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside codex-loop.sh in $here"; exit 1; }
+for f in deadline.py preflight.sh; do
+  [ -f "$here/$f" ] || { echo "refused: $f is not beside codex-loop.sh in $here"; exit 1; }
+done
 
 # The output contract: a numbered findings list, or the single line No findings. Anything else
-# answered something other than the review. Markdown before the number (**1., ### 1., - 1.) is how
-# models write the list, so it counts.
-listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)]([[:space:]]|$))' -- "$1"; }
+# answered something other than the review. Markdown around the number (**1., **1.**, ### 1., - 1.)
+# is how models write the list, so it counts.
+listed() { grep -Eq '^[[:space:]]*([#>*-]+[[:space:]]*)*(No findings\.|[0-9]+[.)][*_]*([[:space:]]|$))' -- "$1"; }
 
 for m in $RUNGS; do
   slug="${m%%:*}"
@@ -67,9 +73,16 @@ for m in $RUNGS; do
   rm -f "$OUT" "$LOG" "$STATE" "$START"   # never inherit a previous attempt's answer
   rc=0
   date +%s > "$START"   # progress.sh dates the attempt from this, not from the log
-  codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check \
+  # The prompt on stdin: no argument-size limit. deadline.py runs native programs only, so on
+  # Windows this is codex.exe, never the npm shim.
+  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/deadline.py")" "$TIMEOUT" codex exec \
+    -C "$(native "$ROOT")" --sandbox read-only --skip-git-repo-check \
     -m "$slug" -c model_reasoning_effort="$effort" \
-    -o "$OUT" - > "$LOG" 2>&1 < "$PROMPT_FILE" || rc=$?   # the prompt on stdin: no argument-size limit
+    -o "$(native "$OUT")" - > "$LOG" 2>&1 < "$PROMPT_FILE" || rc=$?
+  if [ "$rc" = 124 ]; then
+    echo cut-off > "$STATE"; rm -f -- "$OUT"
+    echo "$slug:$effort: no answer within ${TIMEOUT}s — the pair is Failed; classify per Failure handling"; break
+  fi
   if [ "$rc" = 0 ] && [ -s "$OUT" ]; then
     if listed "$OUT"; then echo done > "$STATE"; break; fi   # it answered; keep this rung
     echo failed > "$STATE"

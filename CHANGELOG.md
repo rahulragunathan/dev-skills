@@ -38,24 +38,29 @@ here — the plugin manifest's version is the only record of them.
 - **Gemini gets its prompt on stdin, with every tool denied.** `agy_stream.py` writes the
   request agy reads with `--input-format stream-json`, so no prompt meets the Windows
   command-line cap, and the session settings deny every tool class. One completion rule serves
-  `gemini-loop.sh` and `preflight.sh`: every line JSON, one SUCCESS result as the last line, an
-  answer that is not blank, no cut-off notice, and no tool step that ran. `gemini-loop.sh`
-  takes `--timeout`, and moves down a rung on an availability phrase only after a probe
-  confirms it; the probe reads stderr for quota and availability even when the stream fails
-  the rule.
+  `gemini-loop.sh` and `preflight.sh`: UTF-8, every line (split at newline bytes only) JSON,
+  one SUCCESS result as the last line, an answer that is not blank, no cut-off notice, and no
+  tool step that ran. agy starts in the scratchpad, so it reads none of the repository's
+  workspace rules. `gemini-loop.sh` takes `--timeout`, and moves down a rung on an availability
+  phrase only after a probe confirms it, also when the run exits 0 with a stream that fails the
+  rule; the probe reads stderr for quota and availability in that case too.
 - **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
   byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
   starts no reviewer.
 - **CI**: every suite is required on every runner. New jobs run Windows on Python 3.9 and the
   macOS 3.9 job under macOS's own bash 3.2; every suite step reports even after an earlier one
   failed; the Windows jobs run a real, checksum-verified osv-scanner 2.7.1 (closes UNK-07).
+- **`codex-loop.sh` runs codex under `deadline.py`**, bounded at an hour (`--timeout` changes
+  it), so a hung review ends with its process tree and is recorded `cut-off`.
 - **Filed**: `KI-175` (Codex reviews with the user's configuration and the repository's
-  credentials, from the plan review) and `UNK-09` (a real external review on Windows).
+  credentials, from the plan review), `KI-176` and `KI-177` (edge cases in the export and
+  capture, and Windows hardening gaps, from the phase review), and `UNK-09` (a real external
+  review on Windows).
 
 ### Changed
 
 - **A review answer counts only as a findings list or `No findings.`**, in both loops; Markdown
-  before the number (`**1.`, `### 1.`, `- 1.`) still counts.
+  around the number (`**1.`, `**1.**`, `### 1.`, `- 1.`) still counts.
   `progress.sh` counts an attempt as finished only from its `.state` file; a `.txt` without one
   is reported as running.
 - external-review's prerequisites now say that a review sends the material to the reviewers'
@@ -67,9 +72,11 @@ here — the plugin manifest's version is the only record of them.
   writes LF, and each entry point sets its streams, whatever the locale. Closes KI-169.
   discovery detects the Microsoft Store `python3` stub by running it, and shows a malformed
   Codex cache's decode error.
-- **`capture.sh`** resolves base and head to commits once, and refuses a name ending in a newline
-  or holding a carriage return, a file it cannot read, a text change marked `-diff`, and an
-  output path that exists. With the export checks above, closes KI-152.
+- **`capture.sh`** resolves base and head to commits once, and refuses a name holding a newline
+  or a carriage return in any part, a file it cannot read, a text change marked `-diff`, an
+  output path that exists, and an `--exclude` that matches nothing. The export runs git from
+  outside the repository, so on Windows a `git.exe` committed at its root never runs, and
+  `--remove` refuses a link. With the export checks above, closes KI-152.
 - **`progress.sh` on Linux** reads file times with GNU `stat` first, and finds a running Codex
   attempt by its log. The failure probe runs under `deadline.py`. With the loop, rung and
   completion fixes, closes KI-159.
@@ -81,7 +88,7 @@ here — the plugin manifest's version is the only record of them.
   symlink walk treat a backslash as a separator on Windows only. Narrows KI-171.
 - **The Antigravity smoke run** passes agy settings that allow writes under the fixture's
   `smoke/` and deny a folder beside it, which the run checks; every tool's run compares the
-  session's exit codes with the helpers' own. Closes KI-174.
+  check and name-check exit codes the session wrote with the helpers' own. Closes KI-174.
 
 ## [2.7.1] - 2026-12-02
 

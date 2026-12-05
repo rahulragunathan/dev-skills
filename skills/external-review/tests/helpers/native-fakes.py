@@ -14,7 +14,7 @@ it to bash re-parses the command line by MSYS rules, so a test of how a native p
 its arguments reads that file. On Windows set
 FAKE_BASH to Git Bash's own bash.exe, since a bare `bash` can find WSL's in System32.
 
-The folder belongs in the suite's temporary folder, never inside Drive. POSIX could run the
+The folder belongs in the suite's temporary folder, never in the checkout or a synced folder. POSIX could run the
 scripts directly; it uses the same launchers so both platforms run one code path.
 """
 from __future__ import annotations

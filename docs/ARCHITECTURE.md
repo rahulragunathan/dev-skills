@@ -95,12 +95,13 @@ Run them with:
 
 ```bash
 bats skills/*/tests
-python3 -m unittest discover tests
+python3 -X utf8 -m unittest discover tests
 ```
 
 All tests must pass; none is intentionally left red. CI runs every suite, each required, on
 macOS, Linux and Windows (Git Bash) for every pull request, plus Python 3.9 on Windows and on
-macOS, where the suites run under macOS's own bash 3.2.
+macOS, where the suites run under macOS's own bash 3.2. On Windows the suites make real symbolic
+links, so they need Developer Mode turned on or an elevated Git Bash, as the hosted runners have.
 
 `tests/smoke-matrix.sh` is not part of the suites: it installs the plugin in Claude Code, Codex or
 Antigravity and runs a model session, so it runs before a PR is marked ready (AGENTS.md).
