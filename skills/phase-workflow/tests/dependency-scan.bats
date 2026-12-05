@@ -17,19 +17,26 @@ setup() {
   git -C "$REPO" init -q -b main .
   git -C "$REPO" config user.email t@example.invalid
   git -C "$REPO" config user.name Test
-  # The fake answers by the scanned file's content: VULN, EMPTY, FAIL, or clean.
+  # The fake answers by the scanned file's content: VULN, EMPTY, FAIL, or clean. It keeps each
+  # call's --config file in config-<n> and what it read from each -L file in opened, so tests
+  # key on what it was given, never on how a path is spelled (on Windows, C:\...).
   cat > "$BIN/osv-scanner" <<'SH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$TEST_TMP/calls"
+n=$(wc -l < "$TEST_TMP/calls"); n=$((n))
+prev=""; for a in "$@"; do [ "$prev" = --config ] && cat -- "$a" > "$TEST_TMP/config-$n"; prev="$a"; done
 [ "$1 $2" = "scan source" ] || { echo "unknown command: $1" >&2; exit 127; }
 file=""; prev=""
 for a in "$@"; do [ "$prev" = -L ] && file="${a#*:}"; prev="$a"; done
 case " $* " in *" --offline "*) [ -n "${FAKE_NO_DB:-}" ] && { echo "no local database" >&2; exit 127; } ;; esac
 [ -f "$file" ] || { echo "failed to resolve path: $file" >&2; exit 127; }
-if grep -qE "VULN|==2\.19\.0" "$file"; then sed "s|<FILE>|$file|" "$OSV/vuln.json"; exit 1; fi
+cat "$file" >> "$TEST_TMP/opened"
+# The answer names the file it was given, JSON-escaped: a Windows path holds backslashes.
+answer() { python3 -c 'import json, sys; t = open(sys.argv[1], encoding="utf-8").read(); sys.stdout.write(t.replace("<FILE>", json.dumps(sys.argv[2])[1:-1]))' "$OSV/$1" "$file"; }
+if grep -qE "VULN|==2\.19\.0" "$file"; then answer vuln.json; exit 1; fi
 if grep -q EMPTY "$file"; then echo "found 0 packages" >&2; exit 128; fi
 if grep -q FAIL "$file"; then echo "boom: the database is unreachable" >&2; exit 127; fi
-sed "s|<FILE>|$file|" "$OSV/clean.json"; exit 0
+answer clean.json; exit 0
 SH
   chmod +x "$BIN/osv-scanner"
   win_shim "$BIN/osv-scanner"
@@ -99,16 +106,15 @@ scan() { run python3 "$SCAN" --root "$REPO" "$@"; }
 }
 
 @test "a finding prints its advisory group, aliases, package, version and file" {
-  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if a vulnerable lockfile reads as clean or loses what identifies the advisory.
   put requirements.txt 'requests==2.19.0'
   scan
   [ "$status" -eq 1 ] || false
-  [[ "$output" == *"FINDING PYSEC-2018-28 (CVE-2018-18074, GHSA-x84v-xcm2-53pg) requests 2.19.0 requirements.txt"* ]]
+  [[ "$output" == *"FINDING PYSEC-2018-28 (CVE-2018-18074, GHSA-x84v-xcm2-53pg) requests 2.19.0 requirements.txt"* ]] || false
+  grep -qx 'requests==2.19.0' "$TEST_TMP/opened"   # the scanner read the pin it was given
 }
 
 @test "findings and gaps are both printed" {
-  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if a coverage gap hides a finding, or the reverse.
   put requirements.txt 'requests==2.19.0'
   put web/package.json '{"dependencies": {"left-pad": "1.3.0"}}'
@@ -630,7 +636,6 @@ PY
 }
 
 @test "a folder's tracked osv-scanner.toml is passed to the scanner, so one it cannot load fails" {
-  skip_on_windows "the fake scanner replays answers keyed on POSIX paths; filed as unverified on Windows"
   # Fails if the config is left to the scanner's own discovery, which ignores an invalid one
   # and scans without it (pass 4, Codex 6).
   put sub/requirements.txt 'six==1.17.0'
@@ -639,8 +644,14 @@ PY
   put sub/osv-scanner.toml "$(printf '[[IgnoredVulns]]\nid = "GHSA-1"\n')"
   scan
   [ "$status" -eq 0 ] || false
-  [ "$(grep -c -- '--config [^ ]*/sub/osv-scanner.toml' "$TEST_TMP/calls")" = 2 ] || false
-  [ "$(grep -c -- '--config' "$TEST_TMP/calls")" = 2 ] || false
+  # Each --config named a file holding sub's own config, however the path is spelled.
+  configs=0
+  for f in "$TEST_TMP"/config-*; do
+    [ -e "$f" ] || continue
+    configs=$((configs + 1))
+    grep -q 'GHSA-1' "$f" || { echo "a --config file does not hold sub's config"; false; }
+  done
+  [ "$configs" = 2 ] || false
   # The real scanner exits 127 on a config it cannot load, when the config is named.
   printf '#!/bin/bash\ncase " $* " in *" --config "*) echo "Failed to read config file" >&2; exit 127 ;; esac\ncat "%s/clean.json"\n' "$OSV" > "$BIN/osv-scanner"
   scan
@@ -773,4 +784,17 @@ FINDING FORGED/uv.lock"
   [ "$(cat "$TEST_TMP/scanned")" = "$(printf 'c==1\nd==1')" ] || false
   [[ "$output" == *"line 1 has an option"* ]] || false
   [[ "$output" == *"line 2 has an option"* ]]
+}
+
+@test "a real osv-scanner's finding reaches the report (UNK-07)" {
+  # Fails if a finding from the real scanner, with its own path spelling and output, does not
+  # reach the report: the fakes replay recorded answers, so only this shows the whole path.
+  # CI sets REAL_OSV_SCANNER on Windows to a pinned, checksum-verified release; it needs network.
+  [ -n "${REAL_OSV_SCANNER:-}" ] || skip "set REAL_OSV_SCANNER to an osv-scanner binary to run"
+  rm -f "$BIN"/osv-scanner*
+  case "$REAL_OSV_SCANNER" in *.exe) cp "$REAL_OSV_SCANNER" "$BIN/osv-scanner.exe" ;; *) cp "$REAL_OSV_SCANNER" "$BIN/osv-scanner" ;; esac
+  put requirements.txt 'requests==2.19.0'
+  scan
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"FINDING "*"CVE-2018-18074"*"requests 2.19.0 requirements.txt"* ]] || { echo "$output"; false; }
 }
