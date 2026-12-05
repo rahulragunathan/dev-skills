@@ -41,9 +41,10 @@ here — the plugin manifest's version is the only record of them.
   `gemini-loop.sh` and `preflight.sh`: UTF-8, every line (split at newline bytes only) JSON,
   one SUCCESS result as the last line, an answer that is not blank, no cut-off notice, and no
   tool step that ran. agy starts in the scratchpad, so with the scratchpad outside the
-  repository it reads none of the repository's workspace rules. `gemini-loop.sh` takes `--timeout`, and moves down a rung on an availability
-  phrase only after a probe confirms it, also when the run exits 0 with a stream that fails the
-  rule; the probe reads stderr for quota and availability in that case too.
+  repository it reads none of the repository's workspace rules. `gemini-loop.sh` takes
+  `--timeout`, and moves down a rung on an availability phrase only after a probe confirms it,
+  also when the run exits 0 with a stream whose result is ERROR; a stream where a tool ran is
+  kept as failed. The probe reads stderr for quota and availability in that case too.
 - **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
   byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
   starts no reviewer.
@@ -75,7 +76,8 @@ here — the plugin manifest's version is the only record of them.
 - **`capture.sh`** resolves base and head to commits once, and refuses a name holding a newline
   or a carriage return in any part, a file it cannot read, a text change marked `-diff`, and an
   output path that exists. The export runs git from
-  outside the repository, so on Windows a `git.exe` committed at its root never runs, and
+  outside the repository, so on Windows the working-folder search never finds a `git.exe`
+  committed at its root (a `PATH` entry naming the checkout still would, KI-177), and
   `--remove` refuses a link. With the export checks above, closes KI-152.
 - **`progress.sh` on Linux** reads file times with GNU `stat` first, and finds a running Codex
   attempt by its log. The failure probe runs under `deadline.py`. With the loop, rung and

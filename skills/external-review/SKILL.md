@@ -232,7 +232,8 @@ shorter for a bound of two minutes or less).
 - **It downshifts only on a confirmed availability error.** stderr can quote a refusal from the
   material under review, so a refusal phrase there leads to a `preflight.sh` probe of the same
   rung, and only its `UNAVAILABLE` moves the loop to the next one. That holds for a run that exits
-  0 with a stream that fails the rule, as for a failed exit.
+  0 with a stream whose result is ERROR, as for a failed exit. A stream where a tool ran never
+  goes to the probe: it stays failed, kept as `.partial`.
 - **Pass `--effort` only for a suffix-less id.** An id with a suffix carries its effort
   (`gemini-4-neon-xhigh`), and `agy` refuses a second one:
   `--model gemini-4-neon-xhigh conflicts with --effort=high`. A suffix-less id gets
@@ -532,6 +533,8 @@ python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.
 For Gemini, run `bash "${SKILL_DIR}/preflight.sh" --scratchpad "<scratchpad>" --gemini-model "<id>"`.
 It sends a one-word request on stdin under the deny-all settings, as the review does, so it
 checks that the model answers and that its stream meets the completion rule; it reads no file.
+It prints a class (`QUOTA`, `UNAVAILABLE`, `READY`) and removes its own files, so quote the error
+verbatim from the review attempt's own `.err` file.
 
 **Probe availability on the same model and effort as the real run.** A quota error needs no probe or
 model downshift. The Codex probe must carry the same do-not-read instruction as the review.
