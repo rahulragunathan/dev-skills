@@ -55,7 +55,8 @@ case "$DEST" in
 esac
 # Python is native on Windows: it gets the path in its own form, converted once, here.
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
-EXPORT=(env MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$HERE/codex_root_export.py")
+# Under MSYS_NO_PATHCONV every path argument is converted here, the script's included.
+EXPORT=(env MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$HERE/codex_root_export.py")")
 if [ -n "$REMOVE" ]; then
   "${EXPORT[@]}" --remove "$(native "$DEST")" || { echo "REMOVE FAILED: $DEST"; exit 1; }
   exit 0

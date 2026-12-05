@@ -27,7 +27,8 @@ tree_commit() { python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/tree-commit.py" "
 # export_head [--exclude P]...: run the exporter on HEAD into a new, empty $DEST.
 export_head() {
   mkdir "$DEST"
-  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$EXPORTER" "$(cygpath -m "$DEST" 2>/dev/null || echo "$DEST")" "$@"
+  local native=(echo); command -v cygpath >/dev/null && native=(cygpath -m)
+  MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$("${native[@]}" "$EXPORTER")" "$("${native[@]}" "$DEST")" "$@"
 }
 
 @test "a tree path Windows cannot store is refused, and nothing is left behind" {
