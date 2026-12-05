@@ -162,10 +162,12 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
 }
 
 @test "preflight keeps its temporary files inside the scratchpad" {
-  # Fails if preflight makes its temporary folder in the system temp folder: with that folder
-  # unwritable it cannot probe at all.
+  # Fails if preflight makes its temporary folder anywhere but the scratchpad: the settings file
+  # agy is handed lives there. (macOS mktemp falls back to /tmp when TMPDIR is missing, so an
+  # unwritable TMPDIR alone does not catch it.)
   # agy answers in stream-json: a recorded one-turn stream whose response is "ready".
-  printf '#!/usr/bin/env bash\ncat > /dev/null\ncat %q\n' "$ER/tests/fixtures/agy-stream/ready.ndjson" > "$TEST_TMP/bin/agy"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > %q\ncat > /dev/null\ncat %q\n' \
+    "$TEST_TMP/agy-args" "$ER/tests/fixtures/agy-stream/ready.ndjson" > "$TEST_TMP/bin/agy"
   chmod +x "$TEST_TMP/bin/agy"
   # deadline.py runs native programs only: a launcher that runs the script above.
   python3 -I -X utf8 "$ER/tests/helpers/native-fakes.py" "$TEST_TMP/native" agy >/dev/null
@@ -174,5 +176,9 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
     run bash "$ER/preflight.sh" --scratchpad "$PAD" --gemini-model selected
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"gemini"*"READY"* ]] || { echo "$output"; false; }
+  local pad="$PAD" settings
+  if windows; then pad="$(cygpath -m "$PAD")"; fi
+  settings="$(sed -n '/^--settings$/{n;p;}' "$TEST_TMP/agy-args")"
+  [[ "$settings" == "$pad"/* ]] || { echo "settings at: $settings"; false; }
   [ -z "$(ls -A "$PAD")" ] || { ls -A "$PAD"; false; }
 }
