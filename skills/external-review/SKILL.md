@@ -65,6 +65,19 @@ without external review.
 
 Offer the install commands; never install a CLI or change the user's login state yourself.
 
+**A review sends the material to the reviewers' accounts**, at OpenAI and Google, on every OS.
+Before the first review of a repository that belongs to a client or another owner, ask the user
+to confirm the owner agrees.
+
+### On Windows
+
+Run every block in Git Bash, with a real `python3` on `PATH` (phase-workflow's opening says
+how). The reviewers must be native programs: `codex.exe` and `agy.exe` on `PATH`. The npm
+`codex.cmd` shim is refused, since its arguments would pass through `cmd.exe`; install the
+native Codex instead. `capture.sh` uses `perl`, which Git Bash ships. `repro-sandbox.sh` reports
+`NO SANDBOX` there, so triage verifies by reading. No real review has run on Windows yet: CI
+runs the suites there with native fake reviewers (UNK-09).
+
 ## The two reviewers are NOT interchangeable — different invocation contracts
 
 **Discover the ladder; never hard-code model names.** Entitlements differ per machine and per

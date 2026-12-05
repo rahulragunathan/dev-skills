@@ -10,6 +10,76 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-05 — external-review on Windows
+
+### Added
+
+- **external-review runs on Windows** (Git Bash), with native `codex.exe` and `agy.exe`; the
+  npm `codex.cmd` shim is refused, since its arguments would pass through `cmd.exe`. Closes
+  ENH-49. No real review has run on Windows yet (UNK-09); CI runs every suite there with native
+  fake reviewers.
+- **The review scratchpad is private before anything is written.** `scratchpad.py` creates it
+  with mode 700 on POSIX; on Windows it removes the inherited entries with `icacls`, grants the
+  current account by SID, and reads the access list back, refusing any principal but this
+  account, SYSTEM and Administrators. An existing pad must pass the same check, and a link or
+  junction in its place is refused. `preflight.sh` requires `--scratchpad` and keeps its
+  temporary files there, as `capture.sh` does. A scratch folder a leftover process still holds
+  is left with a note once the answer is in.
+- **`deadline.py` ends a reviewer's whole process tree on every OS**: a Job Object with
+  kill-on-close on Windows, assigned before the child starts; the process group on POSIX, ended
+  also when the child exits on its own. It runs native programs only and refuses a `.cmd`.
+- **The Codex export is safe on Windows.** `codex_root_export.py` checks HEAD's tree before
+  writing anything: regular files only, and no component Windows cannot hold (`CON`, `NUL.md`,
+  `< > : " | ? *`, a trailing dot or space, a control character) or that collides with another
+  by case. It writes and removes through `\\?\` paths, so a path over 260 characters works,
+  and removes a partial export on failure. `codex-root.sh` refuses an existing destination, and
+  `codex-root.sh --remove <dir>` is the cleanup.
+- **Gemini gets its prompt on stdin, with every tool denied.** `agy_stream.py` writes the
+  request agy reads with `--input-format stream-json`, so no prompt meets the Windows
+  command-line cap, and the session settings deny every tool class. One completion rule serves
+  `gemini-loop.sh` and `preflight.sh`: every line JSON, one SUCCESS result as the last line, an
+  answer that is not blank, no cut-off notice, and no tool step that ran. `gemini-loop.sh`
+  takes `--timeout`, and moves down a rung on an availability phrase only after a probe
+  confirms it.
+- **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
+  byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
+  starts no reviewer.
+- **CI**: every suite is required on every runner. New jobs run Windows on Python 3.9 and the
+  macOS 3.9 job under macOS's own bash 3.2; every suite step reports even after an earlier one
+  failed; the Windows jobs run a real, checksum-verified osv-scanner 2.7.1 (closes UNK-07).
+- **Filed**: `KI-175` (Codex reviews with the user's configuration and the repository's
+  credentials, from the plan review) and `UNK-09` (a real external review on Windows).
+
+### Changed
+
+- **A review answer counts only as a findings list or `No findings.`**, in both loops.
+  `progress.sh` counts an attempt as finished only from its `.state` file; a `.txt` without one
+  is reported as running.
+- external-review's prerequisites now say that a review sends the material to the reviewers'
+  accounts, on every OS, and that a client repository needs its owner's agreement.
+
+### Fixed
+
+- **UTF-8 in external-review's and design-review's helpers**: every read and write names it,
+  writes LF, and each entry point sets its streams, whatever the locale. Closes KI-169.
+  discovery detects the Microsoft Store `python3` stub by running it, and shows a malformed
+  Codex cache's decode error.
+- **`capture.sh`** resolves base and head to commits once, and refuses a name ending in a newline
+  or holding a carriage return, a file it cannot read, a text change marked `-diff`, and an
+  output path that exists. With the export checks above, closes KI-152.
+- **`progress.sh` on Linux** reads file times with GNU `stat` first, and finds a running Codex
+  attempt by its log. The failure probe runs under `deadline.py`. With the loop, rung and
+  completion fixes, closes KI-159.
+- **`repro-sandbox.sh`** reports `NO SANDBOX` on Windows, and its macOS test runs on the hosted
+  runner.
+- **Windows program lookup** in `repo_manager.py` and `deadline.py` searches only fully
+  qualified PATH entries (never `\tools` or `C:tools`) and reads a quoted entry; a `.cmd` under
+  a folder holding `&` or `^` runs. `roadmap.py`'s credential screen and `name_check.py`'s
+  symlink walk treat a backslash as a separator on Windows only. Narrows KI-171.
+- **The Antigravity smoke run** passes agy settings that allow writes under the fixture's
+  `smoke/` and deny a folder beside it, which the run checks; every tool's run compares the
+  session's exit codes with the helpers' own. Closes KI-174.
+
 ## [2.7.1] - 2026-12-02
 
 ### Fixed

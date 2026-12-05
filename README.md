@@ -56,13 +56,13 @@ tool lacks is recorded as a coverage gap (phase-workflow §3 step 2).
 
 ## External tools
 
-The plugin itself needs nothing installed. Each skill checks the tools its current task needs and gives the install command for a missing required tool. Reviewer reproduction steps use `sandbox-exec` on macOS or Docker elsewhere. If the platform's sandbox cannot start, triage verifies by reading.
+The plugin itself needs nothing installed. Each skill checks the tools its current task needs and gives the install command for a missing required tool. Reviewer reproduction steps use `sandbox-exec` on macOS or Docker on Linux; Windows has none. If the platform's sandbox cannot start, triage verifies by reading.
 
 | Tool | Needed by | Install |
 | --- | --- | --- |
 | `bash` 5 (optional) | phase-workflow, to reproduce the mid-test assertion measurement | `brew install bash` |
-| `codex` | external-review (Codex reviewer) | OpenAI Codex CLI, then `codex login` |
-| `agy` | external-review (Gemini reviewer) | Antigravity CLI |
+| `codex` | external-review (Codex reviewer) | OpenAI Codex CLI, then `codex login`; on Windows the native `codex.exe`, not the npm `codex.cmd` shim |
+| `agy` | external-review (Gemini reviewer) | Antigravity CLI (`agy.exe` on Windows) |
 | `gh` | phase-workflow on GitHub (draft PR, checks, merge, tag) | `brew install gh`, then `gh auth login` |
 | `az` | phase-workflow on Azure DevOps (the same steps) | the Azure CLI, `az extension add --name azure-devops`, then `az login` (`--allow-no-subscriptions` for an account with no Azure subscription) |
 | `osv-scanner` | phase-workflow (the dependency scan at phase end) | `brew install osv-scanner`; on Windows `winget install Google.OSVScanner` |

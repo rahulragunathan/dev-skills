@@ -49,18 +49,23 @@ ready state, the completed merge with its merge commit, the closed record thread
 it; then the "provisional" notes come out of README and phase-workflow, and the next
 CHANGELOG release records the confirmation.
 
-<a id="unk-07"></a>
+<a id="unk-09"></a>
 
-## UNK-07 — Does the dependency scan work on Windows?
+## UNK-09 — Does a real external review run on Windows?
 
 **Kind:** Verification
-**Where:** [dependency-scan.py](../skills/phase-workflow/dependency-scan.py) — `def scan(`
+**Where:** [deadline.py](../skills/external-review/deadline.py) — `def run_windows(`
 
-Three of its tests skip on Windows: the fake scanner replays answers keyed on POSIX paths. The
-script itself runs there, but no test shows that a finding reaches the report.
+external-review's Windows support is tested in CI with native fake reviewers, and one real
+review ran on macOS. No real review has run on Windows. CI cannot show that `codex` and `agy`
+install there as native `.exe` files, that agy reads its prompt on stdin and honours the
+deny-all `--settings` there, that `codex.exe` reads an export path over 260 characters, or that
+the Job Object ends a real reviewer's whole process tree.
 
-**What Settles It:** a fake scanner keyed on file names rather than paths, run on the Windows
-runner, or a real `osv-scanner` run on a Windows machine.
+**What Settles It:** one real `repo` review on a Windows machine, with both reviewers, of a
+small repository holding a planted finding, run with `tests/agy-probe.sh` first; both report
+the finding, and the hand-off records the CLI versions, the `.state` files and the coverage
+line.
 
 <a id="unk-08"></a>
 

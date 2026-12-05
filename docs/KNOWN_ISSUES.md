@@ -137,45 +137,6 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
-<a id="ki-174"></a>
-
-## KI-174 — The Antigravity smoke run cannot write its results
-
-**Severity:** High
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [smoke-matrix.sh](../tests/smoke-matrix.sh) — `agy) agy -p "$PROMPT"`
-
-### What Happens
-
-Since agy 1.5.20, headless mode auto-denies `write_file` unless `permissions.allow` in agy's
-`settings.json` holds a rule for it. `smoke-matrix.sh agy` passes no permission, so the
-session writes none of its `smoke/*.rc` files and every check after the session's exit fails.
-The plugin's steps are never reached, so the run says nothing about the branch.
-
-### Steps To Reproduce
-
-1. With agy 1.5.20 and no `permissions` in its `settings.json`, run
-   `bash tests/smoke-matrix.sh agy --with-review`.
-2. `session.log` reads "a tool required the "write_file" permission that headless mode cannot
-   prompt for, so it was auto-denied".
-3. Every check but the session's exit fails with "none written"; it should run the steps.
-
-### Example Scenario
-
-The 2.7.0 phase could not run its Antigravity smoke and landed with it recorded as a gap.
-
-### Notes For A Fix
-
-Grant the session write access to the fixture only, through an allow-rule scoped to the
-fixture folder if agy accepts one per run, rather than `--dangerously-skip-permissions`, which
-approves every tool; say in AGENTS.md what agy needs.
-
-**Source:** smoke matrix — Azure DevOps support 2026-12-01.
-
----
-
 <a id="ki-151"></a>
 
 ## KI-151 — The design-review evidence and grading harness
@@ -228,46 +189,49 @@ not member by member.
 
 ---
 
-<a id="ki-152"></a>
+<a id="ki-175"></a>
 
-## KI-152 — Edge cases in capture.sh and codex-root.sh
+## KI-175 — Codex reviews with the user's configuration and the repository's credentials
 
 **Severity:** High
-**Likelihood:** Rare
-**Path:** Unusual Input
+**Likelihood:** Likely
+**Path:** Happy Path
 **Area:** Code
-**Where:** [capture.sh](../skills/external-review/capture.sh) — `is_binary() {`
+**Where:** [codex-loop.sh](../skills/external-review/codex-loop.sh) — `codex exec -C "$ROOT"`
 
 ### What Happens
 
-A grouped entry: building what the reviewers see.
+The two reviewers do not get the same isolation:
 
-- Capture and export trust pre-existing scratch paths, and phase capture can validate one tree
-  and send a patch from another. Source: gpt-6.2-sol:high (sol-3, sol-4),
-  gemini-4-neon-high (neon-c5-12).
-- A filename ending in a newline, an unreadable file, or a changed text file shown only as a
-  binary placeholder can be counted as reviewed. Source: gpt-6.2-sol:high (sol-5, sol-6,
-  sol-7), gemini-4-neon-high (neon-c5-2, neon-c5-15).
-- A mistyped `--exclude` is ignored silently, `.GIT` passes the case-sensitive check, and
-  `status.showUntrackedFiles=no` hides a dirty tree. Source: gemini-4-neon-high (neon-c5-4,
-  neon-c5-6, neon-c5-11, neon-c5-14), with the bundles' default permissions (neon-c5-19).
+- `codex exec` loads the user's `~/.codex` configuration, so the MCP servers it names start
+  inside the review, and it reads the exported repository's own `AGENTS.md` as instructions,
+  though that file is part of the material under review.
+- `capture.sh` withholds credential-shaped files from the Gemini bundle, but the Codex export
+  carries every tracked file not passed to `--exclude`, so Codex is kept from a committed
+  `.env` only by the rubric's do-not-read instruction.
+
+This holds on every OS; it was found during the Windows plan review and left out of that
+phase's scope.
 
 ### Steps To Reproduce
 
-1. In a fixture repository, make one tracked file unreadable and run `capture.sh phase`.
-2. `is_binary()` reports it as text, since perl's `-B` is false for a file it cannot read, so
-   the binary check never refuses it (predicted from the code, not run).
+1. Commit a file named `.env` holding `TOKEN=canary` to a test repository, and add an MCP
+   server to `~/.codex/config.toml`.
+2. Run a `repo` review there.
+3. The Codex export holds `.env`, and the Codex session lists the MCP server; neither should
+   reach the reviewer.
 
 ### Example Scenario
 
-A review pass reports full coverage on a file the reviewers never received.
+A repository with a committed secret, or an `AGENTS.md` written to steer an agent, is reviewed
+by a session that can read the one and obeys the other.
 
 ### Notes For A Fix
 
-Treat any read error as a refusal, check every `--exclude` matches something, and make scratch
-paths with `mktemp`.
+Run Codex with an isolated configuration (no MCP servers, no project instruction files) and
+leave credential-shaped files out of the export with the same screen `capture.sh` applies.
 
-**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+**Source:** gpt-6.2-sol:high — plan review, external-review on Windows 2026-12-01 (F-05).
 
 ---
 
@@ -534,23 +498,15 @@ fixture through `insteadOf`, so they need another way to reach the bare reposito
 
 ### What Happens
 
-Windows cases the 2.7.0 work left open:
+Windows cases still open:
 
 - A Ctrl+C between a file change and its recording leaves `roadmap.py` unable to roll it back,
   since Windows has no signal mask (`signals_held`).
 - An NTFS junction is not a symlink to `Path.is_symlink()`, so `name_check.py` and
   `roadmap.py` can read or write through one.
-- `roadmap.py` checks a resolved citation path written with backslashes against a credential
-  pattern that splits on `/`.
-- `name_check.py`'s `through_symlink` splits a path on `/` only.
 - On Windows, `os.mkdir(path, 0o700)` before Python 3.9.20, 3.10.15, 3.11.10 and 3.12.4
   ignores its mode, so `repo_manager.py`'s request folder inherits the temporary folder's
   ACL; later versions restrict it.
-- `find_program()` accepts a PATH entry rooted on the current drive (`\tools`) as absolute
-  on Python 3.9 to 3.12, skips a quoted entry (`"C:\Program Files\GitHub CLI"`, which
-  `shutil.which()` does not read either), and refuses a `.cmd` under a folder holding `&` or
-  `^`, which cmd.exe reads correctly inside quotes. No test makes a planted program compete
-  with the configured one.
 - `repo_manager.py` decodes `az` output as UTF-8; an `az` install that writes a legacy code
   page can alter a project name, and `dependency-scan.py`'s export can mis-place a tree entry
   whose name holds a backslash or drive letter.
@@ -569,10 +525,8 @@ Windows server, gets less protection there than on macOS or Linux.
 ### Notes For A Fix
 
 Treat name-surrogate reparse points as links, defer a Windows interrupt until the change is
-recorded, compare paths in POSIX form, lock request files with `icacls` (ENH-49 adds that for
-the review scratchpad), and refuse undecodable `az` output instead of replacing it. In
-`find_program()`, require a drive or UNC root, strip quotes from PATH entries, narrow the
-`.cmd` refusal to `%` and `!`, and test with competing programs that print different output.
+recorded, lock request files with `icacls` as `scratchpad.py` does for the review scratchpad,
+and refuse undecodable `az` output instead of replacing it.
 
 **Source:** gpt-6.2-sol:high and gemini-4-neon-high — phase review, Azure DevOps support 2026-12-01.
 
@@ -759,56 +713,6 @@ author; widen the URL forms with tests for each.
 
 ---
 
-<a id="ki-159"></a>
-
-## KI-159 — Edge cases in the review loops, preflight and progress.sh
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Code
-**Where:** [progress.sh](../skills/external-review/progress.sh) — `mins() {`
-
-### What Happens
-
-A grouped entry.
-
-- The loops accept any non-empty answer as done, and the fallback can downshift on a diagnostic
-  that is not about availability. Source: gpt-6.2-sol:high (sol-8, sol-9),
-  gemini-4-neon-high (neon-c5-3, neon-c5-13). This was KI-76 and KI-89.
-- `progress.sh` breaks on Linux, where `stat -f %m` succeeds with other output, and can miss an
-  active Codex run or credit a stale answer. Source: gpt-6.2-sol:high (sol-11, sol-12),
-  gemini-4-neon-high (neon-c6-1, neon-c6-2, neon-c6-3). This was KI-96 and KI-116.
-- The no-reviewer instructions disagree, stale `.start` files survive a retry, the failure
-  probe has no deadline, `deadline.py` has a signal race, and long version numbers sort wrongly.
-  Source: gpt-6.2-sol:high (sol-13), gemini-4-neon-high (neon-c5-7, neon-c5-9, neon-c5-10,
-  neon-c5-16, neon-c5-17, neon-c5-18).
-- `gemini-loop.sh` takes an availability phrase anywhere in agy's stderr as a refusal and moves
-  down a rung, without the confirming probe `codex-loop.sh` runs. Source: `/code-review high`,
-  pre-setup.
-- The rung readers block on a FIFO named `rungs` and accept a label rebuilt from a NUL byte; the
-  rung grammar lets `m1:-x` through; `gemini-loop.sh` accepts a whitespace-only prompt; the Codex
-  prompt check's `grep` takes a file named `--`. Source: gpt-6.2-sol:high, gemini-4-neon-high
-  (pass 3).
-
-### Steps To Reproduce
-
-1. On Linux, start a review and run `progress.sh`.
-2. It fails with an arithmetic error.
-
-### Example Scenario
-
-Reviews run on macOS today, so the Linux members wait for a machine that needs them.
-
-### Notes For A Fix
-
-Choose the `stat` form by testing for GNU once; treat only the reviewer's own error lines as
-availability errors.
-
-**Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
 <a id="ki-160"></a>
 
 ## KI-160 — Fences and Markdown structure are parsed in several places
@@ -839,41 +743,6 @@ A new skill example breaks a text test for a reason unrelated to its content.
 One small parser, imported by the rest; this repository already has three callers.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
-
----
-
-<a id="ki-169"></a>
-
-## KI-169 — The design-review tests fail on Windows
-
-**Severity:** Low
-**Likelihood:** Almost Always
-**Path:** Happy Path
-**Area:** Tests
-**Where:** [test.yml](../.github/workflows/test.yml) — `design-review suites`
-
-### What Happens
-
-On the Windows CI runner about 30 of design-review's tests fail, so its step reports without
-failing the job there. The failures were not triaged: they may be test fixtures that assume
-POSIX, or real Windows bugs in its Python helpers.
-
-### Steps To Reproduce
-
-1. Open the CI run of any pull request.
-2. Read the windows-latest job's "design-review suites" step.
-3. It reports failures and passes; it should pass, or skip with reasons.
-
-### Example Scenario
-
-A change breaks design-review's grading on Windows and CI stays green.
-
-### Notes For A Fix
-
-Apply the shared Windows rules from 2.7.0 to design-review's helpers and tests, then make the
-step required on Windows. KI-151 owns this harness; fix it there.
-
-**Source:** this phase's CI runs, 2026-12-01.
 
 ---
 
