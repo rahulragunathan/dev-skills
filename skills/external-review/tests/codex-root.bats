@@ -28,7 +28,7 @@ setup() {
 write_invoke_script() {
   local er="$TEST_TMP/plugin/skills/external-review"
   mkdir -p "$er" "$TEST_TMP/cbin"
-  cp "$(dirname "$CODEX_ROOT")/codex-loop.sh" "$er/"
+  cp "$(dirname "$CODEX_ROOT")/codex-loop.sh" "$(dirname "$CODEX_ROOT")/rungs.py" "$er/"
   [ -f "$er/preflight.sh" ] || printf '#!/bin/bash\nexit 1\n' > "$er/preflight.sh"
   printf 'codex %s\ngemini \n' "$1" > "$TEST_TMP/rungs"
   printf 'prompt\n' > "$TEST_TMP/prompt.txt"
@@ -179,12 +179,9 @@ teardown() { teardown_capture_env; }
   write_invoke_script 'fixture-model' "$TEST_TMP/invoke.sh"
   ARGS="$TEST_TMP/args" run bash "$TEST_TMP/invoke.sh"
   [ "$status" -eq 0 ]
-  python3 - "$TEST_TMP/args" "$ROOT" <<'PY'
-import pathlib,sys
-args=pathlib.Path(sys.argv[1]).read_text().splitlines()
-assert args[args.index('-C')+1] == sys.argv[2], args
-assert '--skip-git-repo-check' in args, args
-PY
+  # Compared in bash: on Windows a path handed to python3 would arrive converted to C:/...
+  [ "$(grep -A1 -x -- '-C' "$TEST_TMP/args" | sed -n 2p)" = "$ROOT" ] || { cat "$TEST_TMP/args"; false; }
+  grep -qx -- '--skip-git-repo-check' "$TEST_TMP/args"
 }
 
 @test "recheck: explicitly excluding an omitted link still produces a usable root" {

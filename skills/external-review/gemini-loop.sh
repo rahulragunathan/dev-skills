@@ -3,21 +3,27 @@
 #
 #   bash gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A [--timeout S]
 #
-# Reads the `gemini` line of DIR/rungs and the prompt DIR/gemini_prompt_p<N>_c<C>.txt. The prompt
-# reaches agy on stdin as a stream-json request, never as an argument, and every session runs
-# with settings that deny all tools (agy_stream.py, beside this script, builds both). Each run is
-# bounded by deadline.py at S seconds (default 1560); agy's own print timeout is 60 seconds less.
+# Reads the `gemini` line of DIR/rungs (through rungs.py) and the prompt
+# DIR/gemini_prompt_p<N>_c<C>.txt. The prompt reaches agy on stdin as a stream-json request,
+# never as an argument, and every session runs with settings that deny all tools (agy_stream.py,
+# beside this script, builds both). Each run is bounded by deadline.py at S seconds (default
+# 1560); agy's own print timeout is 60 seconds less.
 #
 # Each rung writes DIR/gemini_<MODE>_p<N>_c<C>_a<A>_<model>.{part,err,start,state}: agy's stream
-# goes to .part. agy_stream.py's completion rule decides the end: a done run writes the answer to
-# .txt and keeps the stream as .stream; any other is set aside as .partial. .state is done,
-# cut-off, failed or unavailable. It downshifts only when stderr names an availability error and
-# a probe of that rung (preflight.sh) confirms it.
+# goes to .part. agy_stream.py's completion rule decides the end, and the answer must also be a
+# findings list or `No findings.`. A done run writes the answer to .txt and keeps the stream as
+# .stream; any other is set aside as .partial. .state is done, cut-off, failed or unavailable.
+# It downshifts only when stderr names an availability error and a probe of that rung
+# (preflight.sh) confirms it.
 #
 # Exit 0 after the loop ran (the .state files say how it ended); 1 when it could not start (no
 # rung file, no prompt, a prompt it cannot send, a request over 120000 bytes); 64 on usage.
 
 set -uo pipefail
+
+here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# A native program reads a Windows path; Git Bash's own paths mean nothing to it.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 
 usage() { echo "usage: gemini-loop.sh --scratchpad DIR --mode MODE --pass N --chunk C --attempt A [--timeout S]" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
@@ -41,26 +47,16 @@ case "$TIMEOUT" in *[!0-9]*|0*) usage ;; esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
 rm -f -- "$DIR"/gemini_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
   || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
-# The rung file is data, read once so every check and use sees the same bytes. Each rung is a
-# plain model name, starting with a letter or digit, so it can neither glob, name a path nor
-# pass for a flag; and each reviewer has exactly one line: a missing line is a broken
-# discovery, not an empty ladder.
-SNAP="$(cat -- "$DIR/rungs" 2>/dev/null)" || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
-[ "$(printf '%s\n' "$SNAP" | grep -Ec '^codex( |$)')" = 1 ] && [ "$(printf '%s\n' "$SNAP" | grep -Ec '^gemini( |$)')" = 1 ] \
-  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
-case " $(printf '%s\n' "$SNAP" | sed -En 's/^(codex|gemini) //p' | tr '\n' ' ') " in
-  *[!A-Za-z0-9._:\ -]*|*" -"*|*" ."*|*" :"*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
-esac
+# The rung file is data: rungs.py checks it, a regular file with one line per reviewer and plain
+# model names, before anything here uses it.
+RUNGS="$(MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/rungs.py")" "$(native "$DIR/rungs")" gemini)" \
+  || { echo "${RUNGS:-cannot read the rung file at $DIR/rungs}"; exit 1; }
 set -f   # the rungs are split on spaces, never globbed
-RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^gemini //p')"
 [ -n "$RUNGS" ] || { echo "no Gemini rung — record no output for Gemini"; exit 0; }
 
-here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 for f in agy_stream.py deadline.py preflight.sh; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside gemini-loop.sh in $here"; exit 1; }
 done
-# A native program reads a Windows path; Git Bash's own paths mean nothing to it.
-native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 stream_py() { MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/agy_stream.py")" "$@"; }
 
 PROMPT_FILE="$DIR/gemini_prompt_p${N}_c${CHUNK}.txt"
@@ -74,6 +70,10 @@ case "$SIZE" in ''|*[!0-9]*) echo "cannot measure the request — not run"; exit
 [ "$SIZE" -le 120000 ] || { echo "request over 120000 bytes — split the chunk; agy would truncate it"; exit 1; }
 stream_py settings "$(native "$SETTINGS")" || { echo "cannot write the deny-all settings — not run"; exit 1; }
 PRINT="$TIMEOUT"; [ "$TIMEOUT" -le 120 ] || PRINT=$((TIMEOUT - 60))   # agy returns before the bound
+
+# The output contract: a numbered findings list, or the single line No findings. Anything else
+# answered something other than the review.
+listed() { grep -Eq '^[[:space:]]*(No findings\.|[0-9]+[.)][[:space:]])' -- "$1"; }
 
 for m in $RUNGS; do
   OUT="${BASE}_$m.txt"
@@ -93,6 +93,7 @@ for m in $RUNGS; do
   fi
   if [ "$rc" = 0 ] && [ -s "$PART" ]; then
     vrc=0; VERDICT="$(stream_py verdict "$(native "$PART")" "$(native "$ERR")" "$(native "$OUT")")" || vrc=$?
+    [ "$vrc" != 0 ] || listed "$OUT" || { vrc=1; VERDICT="no findings list or No findings."; }
     if [ "$vrc" = 0 ]; then mv "$PART" "${OUT%.txt}.stream"; echo done > "$STATE"; break; fi
     if [ "$vrc" = 2 ]; then echo cut-off > "$STATE"; else echo failed > "$STATE"; fi
     rm -f -- "$OUT"; mv "$PART" "${OUT%.txt}.partial"   # an incomplete answer is not coverage

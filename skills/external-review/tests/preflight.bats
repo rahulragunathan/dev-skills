@@ -254,7 +254,9 @@ SH
 import pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
 code = fence(sys.argv[1], 'failure-probe')
-for k, v in (('<slug>', 'selected'), ('<effort>', 'high'), ('<the root codex-root.sh printed>', sys.argv[3])):
+skill_dir = str(pathlib.Path(sys.argv[1]).resolve().parent)
+for k, v in (('<slug>', 'selected'), ('<effort>', 'high'), ('<the root codex-root.sh printed>', sys.argv[3]),
+             ('${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}', skill_dir)):
     code = code.replace(k, v)
 pathlib.Path(sys.argv[2]).write_text(code)
 PY
@@ -349,7 +351,7 @@ for a in "$@"; do [ "$a" = --effort ] \&\& { echo "error: --model x conflicts wi
 # records its argument vector (or touches PROBED), with a rung file in $TEST_TMP.
 probe_setup() {
   mkdir -p "$TEST_TMP/er"
-  cp "$BATS_TEST_DIRNAME/../probe.sh" "$TEST_TMP/er/"
+  cp "$BATS_TEST_DIRNAME/../probe.sh" "$BATS_TEST_DIRNAME/../rungs.py" "$TEST_TMP/er/"
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/probe-args"\ntouch "%s/PROBED"\n' "$TEST_TMP" "$TEST_TMP" \
     > "$TEST_TMP/er/preflight.sh"
   printf 'codex %s\ngemini %s\n' "$1" "$2" > "$TEST_TMP/rungs"
@@ -828,7 +830,7 @@ loop_fixture() {
   # Fails if any of the three readers lets a rung with a glob, a slash or a leading dash reach a
   # file name or a CLI, or reads a rung file missing a reviewer's line as an empty ladder.
   for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
-  mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$TEST_TMP/er/"
+  mkdir -p "$TEST_TMP/er"; cp "$BATS_TEST_DIRNAME/../"{codex-loop,gemini-loop,probe}.sh "$BATS_TEST_DIRNAME/../rungs.py" "$TEST_TMP/er/"
   printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$TEST_TMP/er/preflight.sh"
   cd "$TEST_TMP"; touch m1   # a glob rung m* would expand to this name
   for rungs in 'codex \ngemini ../../victim\n' 'codex m*\ngemini \n' 'codex -x:high\ngemini \n' 'codex m1:high\n'; do
@@ -940,4 +942,102 @@ loop_fixture() {
   [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = failed ] || { echo "$output"; false; }
   ! grep -qx gemini-4-argon-high "$TEST_TMP/models" || { cat "$TEST_TMP/models"; false; }
   [[ "$output" == *"did not confirm"* ]]
+}
+
+# --- coverage only from a verified answer; rung files read safely (KI-159) ---------------
+
+windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+
+# readers_refuse <rung file content as printf %b>: each rung reader on that file, with codex and agy
+# faked to touch RAN. Fails the test if any reader starts a reviewer or exits 0.
+readers_refuse() {
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  loop_fixture "$1"
+  run bash "$ER/gemini-loop.sh" --scratchpad "$SP" --mode phase --pass 1 --chunk 1 --attempt 1
+  [ "$status" -eq 1 ] || { echo "gemini-loop: $status $output"; return 1; }
+  run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 \
+    --chunk 1 --attempt 1 --prompt-file "$SP/codex_prompt.txt"
+  [ "$status" -eq 1 ] || { echo "codex-loop: $status $output"; return 1; }
+  run bash "$ER/probe.sh" --scratchpad "$SP" --root "$TEST_TMP/root"
+  [ "$status" -eq 1 ] || { echo "probe: $status $output"; return 1; }
+  [ ! -e "$TEST_TMP/RAN" ] || { echo "a reviewer ran"; return 1; }
+}
+
+@test "a NUL byte or a flag-shaped segment in the rung file starts no reviewer" {
+  # Fails if the shell drops a NUL and rebuilds a valid name from what is left, or a rung's
+  # effort segment may start with a dash.
+  readers_refuse 'codex m1\0x:high\ngemini \n' || false
+  readers_refuse 'codex \ngemini g1\0-high\n' || false
+  readers_refuse 'codex m1:-x\ngemini \n' || false
+  readers_refuse 'codex m1:\ngemini \n' || false
+}
+
+@test "a FIFO named rungs returns at once and starts no reviewer" {
+  # Fails if a rung reader opens the rung file before checking it is a regular file, and blocks
+  # on a FIFO no one writes.
+  windows && skip "Git Bash has no real FIFOs"
+  for t in agy codex; do printf '#!/bin/sh\ntouch "%s/RAN"\n' "$TEST_TMP" > "$BIN/$t"; chmod +x "$BIN/$t"; done
+  loop_fixture 'codex m1:high\ngemini g1-high\n'
+  rm "$SP/rungs"; mkfifo "$SP/rungs"
+  local script pid loop=(--mode phase --pass 1 --chunk 1 --attempt 1)
+  for script in gemini-loop codex-loop probe; do
+    case "$script" in
+      gemini-loop) bash "$ER/$script.sh" --scratchpad "$SP" "${loop[@]}" ;;
+      codex-loop) bash "$ER/$script.sh" --scratchpad "$SP" --root "$TEST_TMP/root" "${loop[@]}" --prompt-file "$SP/codex_prompt.txt" ;;
+      probe) bash "$ER/$script.sh" --scratchpad "$SP" --root "$TEST_TMP/root" ;;
+    esac >/dev/null 2>&1 & pid=$!
+    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid"; : > "$SP/rungs" & sleep 0.2; echo "$script blocked"; false; fi
+  done
+  [ ! -e "$TEST_TMP/RAN" ]
+}
+
+@test "the Codex loop counts only an answer that is a findings list or No findings." {
+  # Fails if a whitespace answer, or prose that is not the list the output contract asks for,
+  # is marked done and counted as coverage.
+  loop_fixture 'codex m1:high\ngemini \n'
+  local answer state
+  for answer in '   \n\n' 'Sure, I will review this shortly.\n'; do
+    printf '#!/bin/sh\nfor a; do case "$prev" in -o) printf "%s" > "$a";; esac; prev="$a"; done\ncat > /dev/null\n' "$answer" > "$BIN/codex"
+    chmod +x "$BIN/codex"
+    run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
+      --attempt 1 --prompt-file "$SP/codex_prompt.txt"
+    state="$(cat "$SP/codex_phase_p1_c1_a1_m1_high.state")"
+    [ "$state" = failed ] || { echo "answer '$answer': state $state"; false; }
+  done
+  for answer in 'No findings.\n' '## Findings\n\n1. **[High]** a finding\n'; do
+    printf '#!/bin/sh\nfor a; do case "$prev" in -o) printf "%s" > "$a";; esac; prev="$a"; done\ncat > /dev/null\n' "$answer" > "$BIN/codex"
+    run bash "$ER/codex-loop.sh" --scratchpad "$SP" --root "$TEST_TMP/root" --mode phase --pass 1 --chunk 1 \
+      --attempt 1 --prompt-file "$SP/codex_prompt.txt"
+    [ "$(cat "$SP/codex_phase_p1_c1_a1_m1_high.state")" = done ] || { echo "answer '$answer' not done"; false; }
+  done
+}
+
+@test "the Gemini loop counts only an answer that is a findings list or No findings." {
+  # Fails if prose that is not the list the output contract asks for is marked done.
+  printf 'prompt' > "$TEST_TMP/gemini_prompt_p1_c1.txt"
+  gemini_loop 'echo "Sure, I will review this shortly.";'
+  run bash "$TEST_TMP/gemini.sh"
+  [ "$(cat "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.state")" = failed ] || { echo "$output"; false; }
+  [ ! -e "$TEST_TMP/gemini_phase_p1_c1_a1_gemini-4-neon-high.txt" ]
+}
+
+@test "the documented failure probe ends at its deadline" {
+  # Fails if the probe runs codex directly, so a hung probe holds the session (KI-159).
+  printf '#!/bin/sh\nsleep 30\n' > "$BIN/codex"; chmod +x "$BIN/codex"
+  python3 - "$BATS_TEST_DIRNAME/../SKILL.md" "$TEST_TMP/probe.sh" "$TEST_TMP" <<'PY'
+import pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]).resolve().parents[2] / 'tests')); from fence import fence
+code = fence(sys.argv[1], 'failure-probe')
+skill_dir = str(pathlib.Path(sys.argv[1]).resolve().parent)
+assert 'deadline.py" 120 ' in code, code
+for k, v in (('<slug>', 'selected'), ('<effort>', 'high'), ('<the root codex-root.sh printed>', sys.argv[3]),
+             ('${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}', skill_dir), ('deadline.py" 120 ', 'deadline.py" 2 ')):
+    code = code.replace(k, v)
+pathlib.Path(sys.argv[2]).write_text(code)
+PY
+  local started=$SECONDS
+  run bash "$TEST_TMP/probe.sh"
+  [ "$status" -eq 124 ] || { echo "$status $output"; false; }
+  [ "$((SECONDS - started))" -lt 15 ]
 }

@@ -4,10 +4,12 @@
 #   bash codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A
 #                      --prompt-file FILE
 #
-# Reads the `codex` line of DIR/rungs. Runs each rung read-only in ROOT, the export codex-root.sh
-# prepared, and writes DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,state}. It
-# downshifts only when the log's own ERROR line names this rung as unavailable and preflight.sh,
-# beside this script, confirms it.
+# Reads the `codex` line of DIR/rungs through rungs.py, beside this script. Runs each rung
+# read-only in ROOT, the export codex-root.sh prepared, and writes
+# DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,state}. An attempt is done only when
+# its answer is a findings list or `No findings.`, as the output contract asks. It downshifts
+# only when the log's own ERROR line names this rung as unavailable and preflight.sh, beside
+# this script, confirms it.
 #
 # Exit 0 after the loop ran (the .state files say how it ended); 1 when it could not start;
 # 64 on usage.
@@ -15,6 +17,8 @@
 set -uo pipefail
 
 here="$(cd -P "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# A native program reads a Windows path; Git Bash's own paths mean nothing to it.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 usage() { echo "usage: codex-loop.sh --scratchpad DIR --root ROOT --mode MODE --pass N --chunk C --attempt A --prompt-file FILE" >&2; exit 64; }
 val() { case "${1-}" in ''|-*) usage ;; esac; }   # a value: present, and not another flag
 DIR="" ROOT="" MODE="" N="" CHUNK="" ATTEMPT="" PROMPT_FILE=""
@@ -37,24 +41,21 @@ case "$MODE$N$CHUNK$ATTEMPT" in *[!A-Za-z0-9]*) usage ;; esac
 # Clear this attempt's files before any check that can stop, so none is left from a previous run.
 rm -f -- "$DIR"/codex_"${MODE}"_p"${N}"_c"${CHUNK}"_a"${ATTEMPT}"_* \
   || { echo "cannot clear this attempt's files in $DIR — not run"; exit 1; }
-# The rung file is data, read once so every check and use sees the same bytes. Each rung is a
-# plain model name, starting with a letter or digit, so it can neither glob, name a path nor
-# pass for a flag; and each reviewer has exactly one line: a missing line is a broken
-# discovery, not an empty ladder.
-SNAP="$(cat -- "$DIR/rungs" 2>/dev/null)" || { echo "no rung file at $DIR/rungs — run discovery.sh first"; exit 1; }
-[ "$(printf '%s\n' "$SNAP" | grep -Ec '^codex( |$)')" = 1 ] && [ "$(printf '%s\n' "$SNAP" | grep -Ec '^gemini( |$)')" = 1 ] \
-  || { echo "the rung file at $DIR/rungs is incomplete — run discovery.sh again"; exit 1; }
-case " $(printf '%s\n' "$SNAP" | sed -En 's/^(codex|gemini) //p' | tr '\n' ' ') " in
-  *[!A-Za-z0-9._:\ -]*|*" -"*|*" ."*|*" :"*) echo "the rung file holds a token that is not a model name — run discovery.sh again"; exit 1 ;;
-esac
+# The rung file is data: rungs.py checks it, a regular file with one line per reviewer and plain
+# model names, before anything here uses it.
+RUNGS="$(MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$(native "$here/rungs.py")" "$(native "$DIR/rungs")" codex)" \
+  || { echo "${RUNGS:-cannot read the rung file at $DIR/rungs}"; exit 1; }
 set -f   # the rungs are split on spaces, never globbed
-RUNGS="$(printf '%s\n' "$SNAP" | sed -n 's/^codex //p')"
 [ -n "$RUNGS" ] || { echo "no Codex rung — record no output for Codex"; exit 0; }
 [ -n "$ROOT" ] || { echo "no --root — prepare the review root with codex-root.sh first"; exit 1; }
 # A readable file with some text that is not whitespace.
 [ -f "$PROMPT_FILE" ] && [ -r "$PROMPT_FILE" ] && grep -q '[^[:space:]]' -- "$PROMPT_FILE" \
   || { echo "no prompt in $PROMPT_FILE — not run"; exit 1; }
 [ -f "$here/preflight.sh" ] || { echo "refused: preflight.sh is not beside codex-loop.sh in $here"; exit 1; }
+
+# The output contract: a numbered findings list, or the single line No findings. Anything else
+# answered something other than the review.
+listed() { grep -Eq '^[[:space:]]*(No findings\.|[0-9]+[.)][[:space:]])' -- "$1"; }
 
 for m in $RUNGS; do
   slug="${m%%:*}"
@@ -66,7 +67,11 @@ for m in $RUNGS; do
   codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check \
     -m "$slug" -c model_reasoning_effort="$effort" \
     -o "$OUT" - > "$LOG" 2>&1 < "$PROMPT_FILE" || rc=$?   # the prompt on stdin: no argument-size limit
-  if [ "$rc" = 0 ] && [ -s "$OUT" ]; then echo done > "$STATE"; break; fi   # it answered; keep this rung
+  if [ "$rc" = 0 ] && [ -s "$OUT" ]; then
+    if listed "$OUT"; then echo done > "$STATE"; break; fi   # it answered; keep this rung
+    echo failed > "$STATE"
+    echo "$slug:$effort answered without a findings list or No findings. — classify per Failure handling"; break
+  fi
   # No grep -q at the end: under pipefail, its early exit would fail the pipe on a long log.
   if grep -E '^ERROR:' "$LOG" | grep -F -- "$slug" | grep -iE 'not supported|unknown model|is not available|entitle' >/dev/null; then
     # The log can quote a refusal from the material under review, so a probe of this rung confirms it.

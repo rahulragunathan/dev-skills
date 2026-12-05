@@ -504,7 +504,9 @@ On empty output or non-zero exit, run a tiny probe before reporting:
 ```bash
 # fence: failure-probe
 # The same slug and effort as the real run (a bare slug runs at high), and the root codex-root.sh printed.
-codex exec -C "<the root codex-root.sh printed>" --sandbox read-only --skip-git-repo-check -m "<slug>" \
+# deadline.py ends it, and anything it started, after 120 seconds.
+python3 -I -X utf8 "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/deadline.py" 120 \
+  codex exec -C "<the root codex-root.sh printed>" --sandbox read-only --skip-git-repo-check -m "<slug>" \
   -c model_reasoning_effort="<effort>" \
   "Do not open .env, .env.*, *.pem, *.key, *.p12, *.pfx, credentials*, .netrc, .npmrc, .pypirc, id_rsa*, id_ed25519*, id_ecdsa*, or anything else shaped like a secret. List the three most obvious code-quality issues in this repository. Be brief."   # or the agy equivalent with inline text
 ```
