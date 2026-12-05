@@ -44,23 +44,8 @@ sys.path.insert(0, str(HERE))
 
 from evidence import (ARMS, LOG_NAME, Refusal, fail, finished_reply, h16,  # noqa: E402
                       load_manifest, log_dispatch, read_dispatch_log, section,
-                      session_statuses, slot_key, transcript_for)
-
-
-def utf8_stdio() -> None:
-    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
-
-    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
-    """
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if stream is not None:
-            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
-
-
-def write_text(path, text: str) -> None:
-    """Write UTF-8 with LF endings on every OS (Path.write_text has no newline before 3.10)."""
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+                      session_statuses, slot_key, transcript_for, utf8_stdio,
+                      write_text)
 
 
 PROMPT = HERE / "grader-prompt.md"

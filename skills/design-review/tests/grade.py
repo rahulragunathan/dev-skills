@@ -11,18 +11,8 @@ import pathlib
 import re
 import sys
 
-from evidence import h16, section, replicate_count, slot_key
+from evidence import h16, section, replicate_count, slot_key, utf8_stdio
 from grade_eval import Evaluator
-
-
-def utf8_stdio() -> None:
-    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
-
-    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
-    """
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if stream is not None:
-            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
 
 
 def fences(text, language='python'):

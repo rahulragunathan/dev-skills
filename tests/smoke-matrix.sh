@@ -128,15 +128,9 @@ case "$TOOL" in
           claude -p --plugin-dir "$SNAP" --add-dir "$SNAP" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null || session_rc=$? ;;
   # Headless agy auto-denies every write without an allow-rule (KI-174). The session settings,
-  # built by json.dumps from resolved absolute paths, allow writes under smoke/ and the commands the steps
+  # written by agy_smoke_settings.py from resolved absolute paths, allow writes under smoke/ and the commands the steps
   # run, and deny the canary's folder; --dangerously-skip-permissions would approve every tool.
-  agy) python3 -I -X utf8 -c 'import json, sys
-import os.path
-out = sys.argv[1]
-fix, outside = (os.path.realpath(a) for a in sys.argv[2:4])   # agy matches the resolved path
-allow = ["write_file(%s/smoke)" % fix] + ["command(%s)" % c for c in ("python3", "bash", "git", "echo", "printf")]
-json.dump({"permissions": {"allow": allow, "ask": [], "deny": ["write_file(%s)" % outside]}}, open(out, "w", encoding="utf-8"))' \
-         "$WORK/agy-settings.json" "$FIX" "$WORK/outside" || { echo "FAIL cannot write the agy settings"; exit 1; }
+  agy) python3 -I -X utf8 "$CHECKOUT/tests/agy_smoke_settings.py" "$WORK/agy-settings.json" "$FIX" "$WORK/outside" || { echo "FAIL cannot write the agy settings"; exit 1; }
        agy -p "$PROMPT" --settings "$WORK/agy-settings.json" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
 esac
 

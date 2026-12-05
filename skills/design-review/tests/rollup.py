@@ -4,17 +4,7 @@ import argparse
 import pathlib
 import re
 import sys
-from write_results import split_row, validate_table, join_row
-
-
-def utf8_stdio() -> None:
-    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
-
-    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
-    """
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if stream is not None:
-            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+from write_results import split_row, validate_table, join_row, utf8_stdio
 
 
 UNITS = {'S01': [('D1', ['Responsibility']), ('D2', ['Direction'])],

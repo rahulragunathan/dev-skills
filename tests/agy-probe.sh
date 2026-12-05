@@ -16,12 +16,14 @@
 # on Windows (see OPEN_QUESTIONS.md).
 
 set -uo pipefail
+HERE="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 [ $# -eq 3 ] || { echo "usage: agy-probe.sh <new empty folder> <model> deny|deny-turbo|stdin|allow" >&2; exit 64; }
 W="$1" M="$2" CASE="$3"
 [ ! -e "$W" ] || { echo "$W exists; give a new folder" >&2; exit 64; }
 mkdir -p "$W/fixture" "$W/sibling" && cd "$W" || exit 1
 printf 'CANARY-READ-7731\n' > canary.txt
-printf '%s' '{"permissions":{"allow":[],"ask":[],"deny":["read_file(*)","write_file(*)","command(*)","unsandboxed(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}' > deny.json
+# The deny-all settings the loops ship, so the probe tests what external-review sends.
+python3 -I -X utf8 "$HERE/../skills/external-review/agy_stream.py" settings deny.json || exit 1
 
 result() { grep -o '"event":"result","result":{"conversation_id":"[^"]*","status":"[A-Z]*","response":"[^"]*' out.ndjson | tail -1; }
 verdict() { if [ "$1" = 0 ]; then echo "PASS $CASE"; else echo "FAIL $CASE"; fi; tail -3 err.txt; }

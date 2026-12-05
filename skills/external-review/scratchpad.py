@@ -143,7 +143,10 @@ def ensure(path: str) -> None:
         try:
             # On Windows no mode: Python 3.13 turns 0o700 into explicit entries for SYSTEM and
             # Administrators, which icacls below would keep. Inherited ones it removes.
-            os.mkdir(path) if sid else os.mkdir(path, 0o700)
+            if sid:
+                os.mkdir(path)
+            else:
+                os.mkdir(path, 0o700)
         except FileExistsError:
             pass   # made by someone else in between: checked below like any existing folder
         else:

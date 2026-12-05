@@ -88,7 +88,7 @@ def judge(stream: bytes, err: str) -> tuple[int, str, str]:
     if CUT_OFF.search(err):
         return CUT, "agy reported a print timeout and returned a partial answer", ""
     lines = stream.decode("utf-8", errors="replace").splitlines()
-    results, tool_ran = [], None
+    result, seen_result, tool_ran = None, False, None
     for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -98,20 +98,19 @@ def judge(stream: bytes, err: str) -> tuple[int, str, str]:
             return FAILED, f"line {number} is not JSON", ""
         if not isinstance(event, dict):
             return FAILED, f"line {number} is not a JSON object", ""
-        if results:
+        if seen_result:
             return FAILED, f"line {number} comes after the result", ""
         kind = event.get("event")
         if kind == "result":
-            results.append(event.get("result"))
+            result, seen_result = event.get("result"), True
         elif kind == "step_update":
             step = event.get("step_update") or {}
             if step.get("step_type") == "tool" and step.get("state") == "DONE":
                 tool_ran = tool_ran or step.get("tool_name") or "a tool"
     if tool_ran:
         return FAILED, f"{tool_ran} ran, though the settings deny every tool", ""
-    if not results:
+    if not seen_result:
         return FAILED, "no result event", ""
-    result = results[0]
     if not isinstance(result, dict) or not isinstance(result.get("response"), str):
         return FAILED, "the result event is not in the documented form", ""
     if result.get("status") != "SUCCESS":
