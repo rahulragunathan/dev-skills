@@ -1450,6 +1450,20 @@ PY
   done
 }
 
+@test "check: a citation written with backslashes is screened in the form the OS reads it" {
+  # Fails if, on Windows, the resolved path is screened with its backslashes, so keys.env above
+  # the file is not seen and the file is opened (KI-171); or if, on POSIX, backslashes are read
+  # as separators, though there they are part of a file name.
+  mkdir -p "$TEST_TMP/keys.env"; printf 'token = x\n' > "$TEST_TMP/keys.env/notes"
+  where_on_enh '**Where:** [n](..\keys.env\notes) — `token = `'
+  run python3 "$RM" check --docs "$DOCS"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) [[ "$output" == *"refusing to read a credential-shaped file"* ]] || { echo "$output"; false; } ;;
+    *) [[ "$output" == *'cited path missing: ..\keys.env\notes'* ]] || { echo "$output"; false; } ;;
+  esac
+}
+
 # --- KI-65: init under a signal, and its file mode ----------------------------
 
 @test "init: a signal during error cleanup leaves nothing behind" {

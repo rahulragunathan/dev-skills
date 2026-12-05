@@ -20,6 +20,10 @@ jobs:
           # Pinned: a later image may ship a newer /usr/bin/python3.
           - os: macos-15
             python: system
+          # The oldest Python on Windows too: before 3.13, os.path.isabs() there accepts a PATH
+          # entry rooted on the current drive (\tools), which the program lookups must refuse.
+          - os: windows-latest
+            python: "3.9"
     runs-on: ${{ matrix.os }}
     defaults:
       run:

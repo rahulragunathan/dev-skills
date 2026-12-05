@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ntpath
 import re
 import shutil
 import os
@@ -45,6 +46,7 @@ import time
 import urllib.parse
 
 METHODS = ("squash", "rebase", "merge")
+WINDOWS = os.name == "nt"
 
 
 class Parser(argparse.ArgumentParser):
@@ -76,8 +78,9 @@ def find_program(name: str) -> str | None:
     """The program's absolute path, from absolute PATH entries only. On Windows, shutil.which()
     also searches the current folder (Python 3.9 to 3.11 always), so a program planted in the
     repository could stand in for the host CLI."""
-    folders = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and os.path.isabs(d)]
-    if os.name != "nt":
+    sep, isabs = (";", ntpath.isabs) if WINDOWS else (os.pathsep, os.path.isabs)
+    folders = [d for d in os.environ.get("PATH", "").split(sep) if d and isabs(d)]
+    if not WINDOWS:
         return shutil.which(name, path=os.pathsep.join(folders))
     exts = [""] + [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
     for folder in folders:

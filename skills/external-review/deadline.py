@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes   # importable on every OS; used only on Windows
+import ntpath
 import os
 import shutil
 import signal
@@ -62,7 +63,7 @@ def fully_qualified(folder: str) -> bool:
     """
     if not WINDOWS:
         return os.path.isabs(folder)
-    drive, rest = os.path.splitdrive(folder)
+    drive, rest = ntpath.splitdrive(folder)
     if drive.startswith(("\\\\", "//")):
         return True
     return len(drive) == 2 and rest.startswith(("\\", "/"))
@@ -70,7 +71,7 @@ def fully_qualified(folder: str) -> bool:
 
 def path_folders() -> list[str]:
     folders = []
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
+    for entry in os.environ.get("PATH", "").split(";" if WINDOWS else os.pathsep):
         entry = entry.strip('"') if WINDOWS else entry
         if entry and fully_qualified(entry):
             folders.append(entry)
