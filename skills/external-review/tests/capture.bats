@@ -130,6 +130,12 @@ teardown() { teardown_capture_env; }
   printf 'unreadable\n' > locked.txt
   git add -A && git commit -qm locked
   make_unreadable locked.txt
+  if cat locked.txt >/dev/null 2>&1; then
+    make_readable locked.txt
+    # Git Bash opens files with backup intent, so an elevated administrator (the Windows CI
+    # runner) reads past a deny entry, as root reads past chmod 000.
+    skip "this account reads past a deny entry; no file can be made unreadable to it"
+  fi
 
   run bash "$CAPTURE" repo "$OUT"
   make_readable locked.txt
@@ -525,8 +531,9 @@ SH
   run bash "$CAPTURE" repo "$OUT"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
-  withheld_for "near.txt" "newline" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
-  withheld_for "carriage" "newline" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+  # Both records: the newline inside the first name splits it across lines, so count reasons.
+  [ "$(tr '\0' '\n' < "$OUT/withheld.txt" | grep -c 'ends in a newline')" -eq 2 ] \
+    || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
 }
 
 @test "phase: a text change hidden by -diff is withheld, not counted as reviewed" {

@@ -70,6 +70,15 @@ if [ -n "$REPO_TOP" ] && under_root "$OUT_PHYS" "$REPO_PHYS"; then
   exit 1
 fi
 
+# A link or folder already sitting where an artifact goes would take the write
+# somewhere else. A plain file from an earlier run is overwritten.
+for artifact in bundle.txt withheld.txt manifest.z all.z counts.txt captured.z tracked-all.z \
+    untracked-all.z tracked.z untracked.z tracked-raw.z diff-blob; do
+  if [ -L "$OUT/$artifact" ] || { [ -e "$OUT/$artifact" ] && [ ! -f "$OUT/$artifact" ]; }; then
+    echo "OUTPUT PATH IS NOT A PLAIN FILE: $OUT/$artifact — refusing"; exit 1
+  fi
+done
+
 # Every artifact write is checked. An unchecked truncation or append leaves the
 # counts describing a bundle that was never written, and the run still exits 0.
 BUNDLE="$OUT/bundle.txt"
@@ -130,6 +139,11 @@ is_binary() {
 #   2  the parent does not resolve, which the caller decides how to read
 contained() {
   local f="$1" d ok=0 r
+  # Command substitution drops a trailing newline, so the name would resolve to its neighbour
+  # without one; a carriage return can do the same where the shell reads a line.
+  case "$f" in
+    *$'\n'|*$'\r'*) withhold "$f" "name ends in a newline or holds a carriage return"; return 1 ;;
+  esac
   case "$f" in /*) CAPTURE_PATH="$f" ;; *) CAPTURE_PATH="$REPO_PHYS/$f" ;; esac
   d="$(cd -- "$(dirname -- "$CAPTURE_PATH")" 2>/dev/null && pwd -P)" || return 2
   CAPTURE_PATH="$d/$(basename -- "$CAPTURE_PATH")"
@@ -178,15 +192,20 @@ case "$MODE" in
     ;;
   phase)
     [ -n "$ARG" ] || { echo "phase mode needs a base ref"; exit 1; }
-    git diff --no-renames -z --name-only "$ARG"...HEAD -- "$ALL" > "$OUT/tracked-all.z" \
+    # Resolved to commits once, so every step below reads the same range even if a ref moves.
+    HEAD_C="$(git rev-parse --verify --quiet 'HEAD^{commit}')" \
+      && BASE_C="$(git rev-parse --verify --quiet "$ARG^{commit}")" \
+      && FORK_C="$(git merge-base "$BASE_C" "$HEAD_C")" \
+      || { echo "CANNOT RESOLVE $ARG...HEAD — do not send this bundle"; exit 1; }
+    git diff --no-renames -z --name-only "$FORK_C" "$HEAD_C" -- "$ALL" > "$OUT/tracked-all.z" \
       && git ls-files --others --exclude-standard -z --full-name -- "$ALL" > "$OUT/untracked-all.z" \
       && cat "$OUT/tracked-all.z" "$OUT/untracked-all.z" > "$OUT/all.z" \
       || { echo "ENUMERATION FAILED — do not send this bundle"; exit 1; }
-    git diff --no-renames -z --name-only "$ARG"...HEAD -- "$ALL" "${EXCL[@]}" > "$OUT/tracked.z" \
+    git diff --no-renames -z --name-only "$FORK_C" "$HEAD_C" -- "$ALL" "${EXCL[@]}" > "$OUT/tracked.z" \
       && git ls-files --others --exclude-standard -z --full-name -- "$ALL" "${EXCL[@]}" > "$OUT/untracked.z" \
       && cat "$OUT/tracked.z" "$OUT/untracked.z" > "$OUT/manifest.z" \
       || { echo "MANIFEST FAILED — do not send this bundle"; exit 1; }
-    git diff --raw --no-abbrev --no-renames -z "$ARG"...HEAD -- "$ALL" "${EXCL[@]}" \
+    git diff --raw --no-abbrev --no-renames -z "$FORK_C" "$HEAD_C" -- "$ALL" "${EXCL[@]}" \
       > "$OUT/tracked-raw.z" || { echo "ENUMERATION FAILED — do not send this bundle"; exit 1; }
     DIFF_PATHS=("$ALL")
     while IFS= read -r -d '' metadata && IFS= read -r -d '' f; do
@@ -203,6 +222,15 @@ case "$MODE" in
         if [ "$?" = 1 ]; then allowed=0; fi
       else
         classify "$f" || allowed=0
+      fi
+      diff_attr=""
+      if [ "$allowed" = 1 ]; then   # check-attr -z prints: path NUL attribute NUL value NUL
+        { IFS= read -r -d '' _; IFS= read -r -d '' _; IFS= read -r -d '' diff_attr; } \
+          < <(git check-attr -z diff -- "$f")
+      fi
+      if [ "$diff_attr" = unset ]; then
+        # -diff (or the binary macro) makes the patch say only "Binary files differ".
+        withhold "$f" "diff attribute unset: the patch would hide the change"; allowed=0
       fi
       if [ "$allowed" = 1 ]; then
         # A patch can expose either committed blob, even when the worktree is text.
@@ -226,7 +254,7 @@ case "$MODE" in
       fi
     done < "$OUT/tracked-raw.z"
     rm -f "$OUT/diff-blob" || artifact_failure
-    git -c diff.external= diff --no-renames --no-textconv --no-ext-diff "$ARG"...HEAD \
+    git -c diff.external= diff --no-renames --no-textconv --no-ext-diff "$FORK_C" "$HEAD_C" \
       -- "${DIFF_PATHS[@]}" "${EXCL[@]}" >> "$BUNDLE" \
       || { echo "DIFF FAILED — do not send this bundle"; exit 1; }
     while IFS= read -r -d '' f; do
