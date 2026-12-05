@@ -163,7 +163,7 @@ It walks the Codex rungs in `<scratchpad>/rungs`, writes each attempt's `.txt`, 
 `.state`, and exits 0 once the loop ran (the `.state` files say how it ended) or 1 when it could
 not start.
 
-- **Each attempt leaves its end.** The loop writes `.state` (`done`, `failed` or `unavailable`) beside the output, so `progress.sh` reports a run that failed before answering as failed, not running.
+- **Each attempt leaves its start and its end.** The loop writes `.start` and `.state` (`done`, `failed` or `unavailable`) beside the output. `.state` is the only proof an attempt finished: `progress.sh` counts an output as done only when its state says so, and reports a run that failed before answering as failed, not running.
 - **`-o` captures the final message and nothing else.** A quota, auth or availability failure never reaches it, so the file is absent or empty and says nothing about why. The `.log` beside it holds stderr; the hand-off quotes its error lines verbatim, and the PR copy of the record does not.
 - **Downshift only on an `ERROR:` line that names this rung's own model, confirmed by a probe.**
   Codex writes the prompt and its whole transcript to stderr, so a run that fails mid-review

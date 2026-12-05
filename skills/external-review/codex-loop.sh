@@ -6,7 +6,7 @@
 #
 # Reads the `codex` line of DIR/rungs through rungs.py, beside this script. Runs each rung
 # read-only in ROOT, the export codex-root.sh prepared, and writes
-# DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,state}. An attempt is done only when
+# DIR/codex_<MODE>_p<N>_c<C>_a<A>_<slug>_<effort>.{txt,log,start,state}. An attempt is done only when
 # its answer is a findings list or `No findings.`, as the output contract asks. It downshifts
 # only when the log's own ERROR line names this rung as unavailable and preflight.sh, beside
 # this script, confirms it.
@@ -62,8 +62,10 @@ for m in $RUNGS; do
   case "$m" in *:*) effort="${m#*:}";; *) effort=high;; esac
   OUT="$DIR/codex_${MODE}_p${N}_c${CHUNK}_a${ATTEMPT}_${slug}_${effort}.txt"
   LOG="${OUT%.txt}.log"; STATE="${OUT%.txt}.state"
-  rm -f "$OUT" "$LOG" "$STATE"   # never inherit a previous attempt's answer
+  START="${OUT%.txt}.start"
+  rm -f "$OUT" "$LOG" "$STATE" "$START"   # never inherit a previous attempt's answer
   rc=0
+  date +%s > "$START"   # progress.sh dates the attempt from this, not from the log
   codex exec -C "$ROOT" --sandbox read-only --skip-git-repo-check \
     -m "$slug" -c model_reasoning_effort="$effort" \
     -o "$OUT" - > "$LOG" 2>&1 < "$PROMPT_FILE" || rc=$?   # the prompt on stdin: no argument-size limit

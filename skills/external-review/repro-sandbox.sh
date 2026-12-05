@@ -17,6 +17,8 @@ unavailable() {
 }
 
 case "$(uname -s)" in
+  # Git Bash: Docker's volume syntax and user mapping do not hold, and there is no other sandbox.
+  MINGW*|MSYS*|CYGWIN*) unavailable ;;
   Darwin)
     sandbox=$(command -v sandbox-exec) || unavailable
     profile='(version 1)
