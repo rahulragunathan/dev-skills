@@ -45,9 +45,11 @@ here — the plugin manifest's version is the only record of them.
   one SUCCESS result as the last line, an answer that is not blank, no cut-off notice, and no
   tool step that ran. agy starts in the scratchpad, so with the scratchpad outside the
   repository it reads none of the repository's workspace rules. `gemini-loop.sh` takes
-  `--timeout`, and moves down a rung on an availability phrase only after a probe confirms it,
-  also when the run exits 0 with a stream whose result is ERROR or with no stream; when the run
-  exits 0, a stream where a tool ran is kept as failed. The probe reads stderr for quota and availability in that case too.
+  `--timeout`. On an availability phrase in stderr it moves down a rung only after a probe
+  confirms it: for a failed exit other than the deadline, whose stream is not judged, and for a
+  run that exits 0 with no stream or with an ERROR result. The probe reads stderr for quota and
+  availability in those cases too. When the run exits 0, a stream where a tool ran is kept as
+  failed.
 - **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
   byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
   starts no reviewer.

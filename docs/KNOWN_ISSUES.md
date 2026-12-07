@@ -181,6 +181,17 @@ that can start with `-`, and match targets literally (`:(literal)`).
   tool name could carry; an ERROR result with no `response`, or a stream with no result, skips
   the probe; a `step_update` event with no payload passes. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 3).
+- From passes 4 and 5, after the export checks names in the destination: on Python 3.9 the
+  check's `os.walk` recurses, so a tree about 1,000 folders deep raises `RecursionError` after
+  writing, which `main()` does not catch, and the export is left; an interrupt, or a Windows
+  handle that blocks deletion, also leaves a written export, though SKILL.md says a refusal
+  leaves nothing; an omitted symlink `Guide` beside `guide/b.md` opens that folder on a
+  case-folding disk; a file beside a folder of the same folded name is refused with the raw
+  `OSError` text, not a named reason; C1 controls such as U+0085 pass the control-character
+  check; the module docstring renders the `\\?\\` prefix as `\?\`. SKILL.md's probe gate omits
+  the deadline and the stderr match and the ERROR-without-`response` case above, and its
+  failure-probe classes omit `MISSING` and a blank `FAILED` excerpt. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (passes 4 and 5).
 - Severity is Critical for `--remove` through a linked parent or a Windows junction, which
   deletes what it reaches; a mistyped `--exclude`, which sends what was meant to stay out, is
   High. Rated Critical from pass 4: gpt-6.2-sol:high.
@@ -969,6 +980,12 @@ production boundaries.
   two values; nothing shows a relative destination is still removed after the exporter changes
   folder; the tool-ran downshift test uses a SUCCESS result only. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 3).
+- From pass 5: on Linux CI the destination test takes only the both-exported branch, so it
+  passes without the stored-name check; no test covers a single rewritten name (`notes.` stored
+  as `notes`), a file beside a folder of the same folded name, or the escaped omitted-path line;
+  `setup_capture_env` hides a failed `mktemp` under `export`, so a missing `TMPDIR` gives
+  root-level fixture paths, and a `TMPDIR` ending in `/` doubles the slash. Source:
+  gpt-6.2-sol:high, gemini-4-neon-high (pass 5).
 
 ### Steps To Reproduce
 
