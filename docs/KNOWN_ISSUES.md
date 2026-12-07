@@ -863,8 +863,27 @@ One small parser, imported by the rest; this repository already has three caller
   repository that tracks that name included, counts as an export; `capture.sh` matches
   `--exclude` as a glob and `codex-root.sh` literally, so one scope list can pass one script
   and fail the other.
-- Severity is Medium: what is left fails closed or needs unusual input. The worst is a
-  scratchpad inside the repository, where agy reads the repository's rules.
+- From pass 6, on the `--remove` and `--exclude` fixes. Each path below reaches only a folder
+  that holds the marker or is empty, so the most it removes is an export: on Windows a `\\?\`
+  operand with a trailing separator, or a drive-relative `C:..`, passes the link and `..`
+  checks, and Git Bash's `cygpath` may fold `link/.` or `..` before Python sees it; a linked
+  parent can reach another review's export; the empty-folder branch checks, then calls
+  `rmtree`, so a file added in between goes too, and an empty folder that is not an export is
+  removed, through a linked parent too; the marker is opened without `O_EXCL`, so a link
+  planted at that name is written through; a tracked `.codex-root-export/` folder, a tracked
+  `.CODEX-ROOT-EXPORT` on a case-folding disk, or an excluded root file of that name breaks
+  the export; `--remove ""` called on the Python helper directly names the working folder; on
+  POSIX the `..` check splits on `\`, refusing a literal `\..\` in a name; the read-only
+  handler raises a new `OSError` and drops the original; a OneDrive, Cloud Files or ProjFS
+  folder carries a reparse point and is refused as a link, and the comments say `islink()`
+  misses junctions only before 3.12 (it still does; 3.12 added `isjunction()`). In phase mode
+  a staged-only path satisfies an exclusion though capture reads neither the index nor it; a
+  refused exclusion has already truncated a reused scratchpad's bundle. Source:
+  gpt-6.2-sol:high, gemini-4-neon-high (pass 6).
+- Severity is Medium: what is left fails closed, needs unusual input, or at worst removes an
+  export. The worst otherwise is a scratchpad inside the repository, where agy reads the
+  repository's rules. gpt-6.2-sol:high rated the remaining `--remove` paths High; kept at Medium
+  because the marker bounds them to an export.
 
 ### Steps To Reproduce
 
@@ -984,6 +1003,12 @@ production boundaries.
   `setup_capture_env` hides a failed `mktemp` under `export`, so a missing `TMPDIR` gives
   root-level fixture paths, and a `TMPDIR` ending in `/` doubles the slash. Source:
   gpt-6.2-sol:high, gemini-4-neon-high (pass 5).
+- From pass 6: no test refuses a mistyped `--exclude` in phase mode or accepts one matching
+  only an untracked file, so removing either branch of `check_exclusions()` passes; the phase
+  acceptance test passes with the check reverted; the refusal test's `! grep` passes on a
+  missing bundle; no test reaches the read-only handler's guard or plants a linked marker, and
+  the old link test's target-mode check was dropped. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 6).
 
 ### Steps To Reproduce
 
