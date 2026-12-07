@@ -168,13 +168,38 @@ git_spy() {
   [ ! -e "$TEST_TMP/GIT-IN-REPO" ] || false
 }
 
-@test "--remove refuses a link, and leaves what it points to as it was" {
-  # Fails if removal follows a link: rmtree refuses it, and the error handler then changes the
-  # target's mode and reports success with the link still there.
-  windows && skip "a POSIX link; Windows junctions are refused by the scratchpad check"
-  mkdir -m 755 "$TEST_TMP/target"; ln -s "$TEST_TMP/target" "$TEST_TMP/link"
-  run --separate-stderr python3 -I -X utf8 "$EXPORTER" --remove "$TEST_TMP/link"
-  [ "$status" -eq 1 ] || { echo "$status $stderr"; false; }
-  [ -L "$TEST_TMP/link" ] || false
-  [ "$(stat -c %a "$TEST_TMP/target" 2>/dev/null || stat -f %Lp "$TEST_TMP/target")" = 755 ] || false
+# link_to TARGET LINK: a symlink, or on Windows a junction, which os.path.islink misses before 3.12.
+link_to() {
+  if windows; then
+    python3 -I -c 'import _winapi, sys; _winapi.CreateJunction(sys.argv[1], sys.argv[2])' \
+      "$(cygpath -w "$1")" "$(cygpath -w "$2")"
+  else
+    ln -s "$1" "$2"
+  fi
+}
+
+@test "--remove refuses an export reached through a link, as the link or as link/." {
+  # Fails if removal follows a link to a real export: a junction, which os.path.islink does not
+  # see before Python 3.12, or link/., which names the target's own folder. The handler for a
+  # read-only file must not report the refusal as success either.
+  printf 'x\n' > a.md && git add a.md && git commit -qm a
+  run --separate-stderr export_head
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  link_to "$DEST" "$TEST_TMP/link"
+  local form
+  for form in "$TEST_TMP/link" "$TEST_TMP/link/."; do
+    run --separate-stderr bash "$CODEX_ROOT" --remove "$form"
+    [ "$status" -eq 1 ] || { echo "removed through $form: $stderr"; false; }
+    [ -f "$DEST/a.md" ] || { echo "$form emptied the export"; false; }
+  done
+  [ -e "$TEST_TMP/link" ] || false
+}
+
+@test "--remove refuses a folder that is not an export, and leaves its files" {
+  # Fails if --remove deletes any folder it is given: a wrong placeholder removes the scratchpad.
+  mkdir "$TEST_TMP/pad"; printf 'rungs\n' > "$TEST_TMP/pad/rungs"
+  run --separate-stderr bash "$CODEX_ROOT" --remove "$TEST_TMP/pad"
+  [ "$status" -eq 1 ] || { echo "$stderr"; false; }
+  [[ "$stderr" == *"not an export"* ]] || { echo "$stderr"; false; }
+  [ -f "$TEST_TMP/pad/rungs" ] || false
 }

@@ -326,6 +326,31 @@ refute_canary() {
   ! grep -q 'HELD-CONTENT' "$OUT/bundle.txt"
 }
 
+@test "repo: an --exclude that matches nothing is refused" {
+  # Fails if a mistyped exclusion is ignored: the run exits 0 and the area meant to stay out is
+  # in the bundle.
+  mkdir -p skills/held
+  printf 'HELD-CONTENT\n' > skills/held/notes.md
+  git add -A && git commit -qm held
+
+  run bash "$CAPTURE" --exclude skills/hold repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"EXCLUSION MATCHES NOTHING: skills/hold"* ]] || { echo "$output"; false; }
+}
+
+@test "phase: an --exclude naming a deleted file or an unchanged tracked one is accepted" {
+  # Fails if the check reads only the index or the disk, which no longer hold a file the phase
+  # deleted, or only the phase's changes, which do not hold an area the phase left alone.
+  printf 'old\n' > gone.md && mkdir -p skills/held && printf 'HELD\n' > skills/held/notes.md
+  git add -A && git commit -qm base
+  git rm -q gone.md && printf 'new\n' > new.md && git add new.md && git commit -qm phase
+
+  run bash "$CAPTURE" --exclude gone.md phase "$OUT" HEAD~1
+  [ "$status" -eq 0 ] || { echo "deleted: $output"; false; }
+  run bash "$CAPTURE" --exclude skills/held phase "$OUT" HEAD~1
+  [ "$status" -eq 0 ] || { echo "unchanged: $output"; false; }
+}
+
 @test "phase: a deletion under a symlinked parent is withheld" {
   # Red while deletions bypass containment as well as the worktree checks. The
   # rule that a symlinked parent is never read has to hold for every path, not
