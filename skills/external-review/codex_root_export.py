@@ -12,15 +12,19 @@ A child's cwd= does not change that search, so the move is os.chdir. A <dest> th
 refused by --remove, which never follows one. Exit 0 on success; 1 with the reason on stderr,
 after removing <dest> and anything written into it; 64 on usage.
 
-Every path in HEAD's tree is checked before anything is written, and the export is refused if
-any path would land somewhere other than where git says on this host:
+Every path in HEAD's tree is checked before anything is written, and the export is refused for:
 
-- everywhere, a component that is `.`, `..` or `.git` in any case, or a name that is not UTF-8;
-- on Windows, a component that holds `\\`, a control character or one of `< > : " | ? *`, ends
-  in a dot or a space (Windows drops those), or whose stem is a device name (`CON`, `nul.md`,
-  `COM1.txt`, ...);
-- on Windows and macOS, two paths that differ only in case at any level (`Guide/a` and
-  `guide/b`), which a case-insensitive filesystem would merge. Linux keeps case.
+- everywhere, a component that is `.`, `..` or `.git` in any case, or holds a control
+  character, or a name that is not UTF-8;
+- on Windows, a component that holds `\\` or one of `< > : " | ? *`, ends in a dot or a space,
+  or whose stem is a device name (`CON`, `nul.md`, `COM1.txt`, ...). Written through a `\\?\\`
+  path such a name is stored, but a reviewer that opens files without that prefix cannot read
+  it, so the check after writing does not cover these.
+
+After writing, the export is listed back and refused unless every file git names is stored under
+exactly that name. The destination's filesystem decides, not the OS: a case-folding folder
+merges `Guide/a` and `guide/b`, and a FAT or SMB mount drops a trailing dot, wherever it is
+mounted. A case-sensitive folder on macOS stores both.
 
 Paths under an exclusion are neither checked nor written. Symlinks and submodules are checked like
 any other path, then omitted and named on stderr. On Windows every write and removal goes through a `\\\\?\\` path, so a file deeper
@@ -36,8 +40,8 @@ import subprocess
 import sys
 
 WINDOWS = os.name == "nt"
-FOLDS_CASE = WINDOWS or sys.platform == "darwin"   # APFS folds case by default
-FORBIDDEN = re.compile(r'[\\<>:"|?*\x00-\x1f\x7f]')
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+FORBIDDEN = re.compile(r'[\\<>:"|?*]')
 DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?")
 
 
@@ -70,12 +74,14 @@ def long_path(path: str) -> str:
 def component_problem(part: str) -> str | None:
     if part in (".", "..") or part.lower() == ".git":
         return "is a reserved name"
+    if CONTROL.search(part):
+        return "holds a control character"
     if not WINDOWS:
         return None
     if FORBIDDEN.search(part):
-        return "holds a character Windows cannot store (\\ < > : \" | ? * or a control character)"
+        return "holds a character Windows cannot store (\\ < > : \" | ? *)"
     if part.endswith((".", " ")):
-        return "ends in a dot or a space, which Windows drops"
+        return "ends in a dot or a space, which most Windows programs cannot open"
     if DEVICE.fullmatch(part):
         return "is a Windows device name"
     return None
@@ -89,7 +95,7 @@ def tree(repo: str, exclusions: list[str]) -> list[tuple[str, str, str]]:
     """(path, mode, blob id) for each regular file to write, after checking every path."""
     records = subprocess.run(["git", "-C", repo, "ls-tree", "-rz", "--full-tree", "HEAD"],
                              capture_output=True, check=True).stdout.split(b"\0")
-    files, seen = [], {}
+    files = []
     for record in filter(None, records):
         metadata, raw = record.split(b"\t", 1)
         mode, _kind, oid = metadata.decode("ascii").split()
@@ -104,15 +110,8 @@ def tree(repo: str, exclusions: list[str]) -> list[tuple[str, str, str]]:
             problem = component_problem(part)
             if problem:
                 raise Refused(f"refusing {path!r}: {part!r} {problem}")
-        # Every prefix, so a folder that differs only in case is caught as well as a file.
-        if FOLDS_CASE:
-            for depth in range(1, len(parts) + 1):
-                prefix = "/".join(parts[:depth])
-                other = seen.setdefault(prefix.casefold(), prefix)
-                if other != prefix:
-                    raise Refused(f"refusing {path!r}: {prefix!r} and {other!r} differ only in case")
         if mode not in ("100644", "100755"):
-            print(f"OMITTED non-regular tracked path: {path}", file=sys.stderr)
+            print(f"OMITTED non-regular tracked path: {path!r}", file=sys.stderr)
             continue
         files.append((path, mode, oid))
     return files
@@ -138,6 +137,20 @@ def export(repo: str, dest: str, exclusions: list[str]) -> None:
                 f.write(content)
             os.chmod(target, 0o755 if mode == "100755" else 0o644)
         git.stdin.close()
+    check_stored(root, [path for path, _mode, _oid in files])
+
+
+def check_stored(root: str, paths: list[str]) -> None:
+    """Refuse unless each of these files is in the export under its own name."""
+    stored = set()
+    for folder, _dirs, names in os.walk(root):
+        rel = os.path.relpath(folder, root)
+        prefix = "" if rel == "." else rel.replace(os.sep, "/") + "/"
+        stored.update(prefix + name for name in names)
+    missing = set(paths) - stored
+    if missing:
+        raise Refused(f"refusing {min(missing)!r}: the destination did not store it under that name"
+                      " (its filesystem folds case or rewrites names)")
 
 
 def remove(dest: str) -> None:

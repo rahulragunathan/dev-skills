@@ -30,10 +30,12 @@ here — the plugin manifest's version is the only record of them.
   kill-on-close on Windows, assigned before the child starts; the process group on POSIX, ended
   also when the child exits on its own. It runs native programs only and refuses a `.cmd`.
 - **The Codex export is safe on Windows.** `codex_root_export.py` checks HEAD's tree before
-  writing anything: regular files only; on Windows, no component Windows cannot hold (`CON`,
-  `NUL.md`, `< > : " | ? *`, a trailing dot or space, a control character); on Windows and
-  macOS, no two paths that differ only in case. macOS and Linux still export a name such as
-  `aux.c`, and Linux exports `Makefile` beside `makefile`. It writes and removes through `\\?\` paths, so a path over 260 characters works,
+  writing anything: regular files only, no control character, and on Windows no component
+  Windows cannot hold (`CON`, `NUL.md`, `< > : " | ? *`, a trailing dot or space). macOS and
+  Linux still export a name such as `aux.c`. After writing, it lists the export back and refuses
+  any file not stored under its own name, so the destination's filesystem decides: a
+  case-folding folder refuses `Makefile` beside `makefile`, and a case-sensitive one, on macOS
+  too, stores both. It writes and removes through `\\?\` paths, so a path over 260 characters works,
   and removes a partial export on failure. `codex-root.sh` refuses an existing destination, and
   `codex-root.sh --remove <dir>` is the cleanup.
 - **Gemini gets its prompt on stdin, with every tool denied.** `agy_stream.py` writes the
@@ -44,8 +46,8 @@ here — the plugin manifest's version is the only record of them.
   tool step that ran. agy starts in the scratchpad, so with the scratchpad outside the
   repository it reads none of the repository's workspace rules. `gemini-loop.sh` takes
   `--timeout`, and moves down a rung on an availability phrase only after a probe confirms it,
-  also when the run exits 0 with a stream whose result is ERROR; a stream where a tool ran is
-  kept as failed. The probe reads stderr for quota and availability in that case too.
+  also when the run exits 0 with a stream whose result is ERROR or with no stream; when the run
+  exits 0, a stream where a tool ran is kept as failed. The probe reads stderr for quota and availability in that case too.
 - **`rungs.py`** reads the rung file for every loop and the probe: a regular file only, no NUL
   byte, UTF-8, and each rung segment a model-name token, so a FIFO, a rebuilt name or `m1:-x`
   starts no reviewer.

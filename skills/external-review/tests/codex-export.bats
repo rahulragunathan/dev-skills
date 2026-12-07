@@ -31,14 +31,11 @@ export_head() {
   MSYS_NO_PATHCONV=1 python3 -I -X utf8 "$("${native[@]}" "$EXPORTER")" "$("${native[@]}" "$DEST")" "$@"
 }
 
-# export_head_on <platform> [--exclude P]...: export_head as if sys.platform were <platform>, so
-# the macOS and Linux name rules are both tested on either host. Not for Windows, where os.name
-# decides the rules.
-export_head_on() {
-  local platform="$1"; shift
-  mkdir "$DEST"
-  python3 -I -X utf8 -c 'import runpy, sys; sys.platform = sys.argv[1]; sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
-    "$platform" "$EXPORTER" "$DEST" "$@"
+# one_name A B: true when the folder the tests write into stores A and B as one name.
+one_name() {
+  rm -rf "$TEST_TMP/name-probe"; mkdir "$TEST_TMP/name-probe"
+  : > "$TEST_TMP/name-probe/$1"
+  [ -e "$TEST_TMP/name-probe/$2" ]
 }
 
 @test "a tree path Windows cannot store is refused, and nothing is left behind" {
@@ -47,7 +44,7 @@ export_head_on() {
   windows || skip "Windows name rules; macOS and Linux store these names, as the next test checks"
   local name base; base="$(git rev-parse HEAD)"
   for name in 'back\slash' 'col:on' 'what?' 'star*' 'lt<' 'gt>' 'pi|pe' 'quo"te' 'dot.' 'space ' \
-      'CON' 'nul.md' 'Com1.txt' 'dir/AUX/f' "ctl$(printf '\001')x"; do
+      'CON' 'nul.md' 'Com1.txt' 'dir/AUX/f'; do
     git update-ref HEAD "$base"
     tree_commit 'a-ok.md' "sub/$name"
     run --separate-stderr export_head
@@ -61,36 +58,47 @@ export_head_on() {
   # Fails if the Windows name rules run on a host whose filesystem stores these names: a
   # repository tracking drivers/aux.c could not be reviewed on macOS or Linux.
   windows && skip "Windows refuses these names, as the previous test checks"
-  local platform name names=('aux.c' 'nul.txt' 'Com1.txt' 'col:on' 'what?' 'dot.' 'space ' 'back\slash')
-  for platform in darwin linux; do
-    rm -rf "$DEST"
-    tree_commit "${names[@]/#/sub/}"
-    run --separate-stderr export_head_on "$platform"
-    [ "$status" -eq 0 ] || { echo "$platform: $stderr"; false; }
-    for name in "${names[@]}"; do
-      [ "$(cat "$DEST/sub/$name")" = "sub/$name" ] || { echo "$platform: $name"; ls -a "$DEST/sub"; false; }
-    done
+  local name names=('aux.c' 'nul.txt' 'Com1.txt' 'col:on' 'what?' 'dot.' 'space ' 'back\slash')
+  tree_commit "${names[@]/#/sub/}"
+  run --separate-stderr export_head
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  for name in "${names[@]}"; do
+    [ "$(cat "$DEST/sub/$name")" = "sub/$name" ] || { echo "$name"; ls -a "$DEST/sub"; false; }
   done
 }
 
-@test "on Linux, two tree paths that differ only in case are both exported" {
-  # Fails if the case rule runs on a filesystem that keeps case: a repository tracking Makefile
-  # and makefile could not be reviewed on Linux.
-  windows && skip "Windows folds case, as the next test checks"
-  tree_commit 'Guide/a.md' 'guide/b.md'
-  run --separate-stderr export_head_on linux
-  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
-  [ -f "$DEST/Guide/a.md" ] && [ -f "$DEST/guide/b.md" ] || false
+@test "two names the destination stores as one are refused; where it keeps both, both are exported" {
+  # Fails if the rule comes from the OS rather than the destination: a case-folding folder on
+  # Linux merges guide/ into Guide/ and overwrites Makefile with makefile, APFS stores café in
+  # NFC and NFD as one name, and case-sensitive APFS refuses a repository it could store. Run it
+  # with TMPDIR on each kind of folder.
+  local nfc nfd pair base; base="$(git rev-parse HEAD)"
+  nfc="$(printf 'caf\303\251')"; nfd="$(printf 'cafe\314\201')"
+  for pair in 'Guide/a.md guide/b.md' 'Makefile makefile' "$nfc $nfd"; do
+    set -- $pair
+    git update-ref HEAD "$base"; rm -rf "$DEST"
+    tree_commit "$1" "$2"
+    run --separate-stderr export_head
+    if one_name "${1%%/*}" "${2%%/*}"; then
+      [ "$status" -eq 1 ] || { echo "accepted on a folding destination: $pair"; ls -R "$DEST"; false; }
+      [[ "$stderr" == *"under that name"* ]] || { echo "$stderr"; false; }
+      [ ! -e "$DEST" ] || { echo "left behind for $pair"; false; }
+    else
+      [ "$status" -eq 0 ] || { echo "$pair: $stderr"; false; }
+      [ "$(ls "$DEST" | wc -l)" -eq 2 ] || { echo "$pair"; ls -R "$DEST"; false; }
+      [ "$(cat "$DEST/$1")" = "$1" ] && [ "$(cat "$DEST/$2")" = "$2" ] || { echo "$pair"; false; }
+    fi
+  done
 }
 
-@test "two tree paths that differ only in case at any level are refused" {
-  # Fails if a case-insensitive filesystem would merge Guide/ and guide/ and one file would
-  # overwrite or join the other. Windows and macOS fold case; this runs on the real host there.
-  if ! windows; then export_head() { export_head_on darwin "$@"; }; fi
-  tree_commit 'Guide/a.md' 'guide/b.md'
+@test "a control character in a name is refused on every OS" {
+  # Fails if a name holding a control character is exported on macOS or Linux: the name reaches
+  # the reviewer's prompt and the operator's terminal, where an escape or a newline can disguise
+  # what was sent.
+  tree_commit 'a-ok.md' "sub/ctl$(printf '\033')x"
   run --separate-stderr export_head
   [ "$status" -eq 1 ] || { echo "$stderr"; false; }
-  [[ "$stderr" == *"differ only in case"* ]] || { echo "$stderr"; false; }
+  [[ "$stderr" == *"control character"* ]] || { echo "$stderr"; false; }
   [ ! -e "$DEST" ] || false
 }
 

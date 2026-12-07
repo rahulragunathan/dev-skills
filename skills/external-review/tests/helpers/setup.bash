@@ -6,7 +6,8 @@
 # a bundle, capture let something out that it should have withheld.
 
 setup_capture_env() {
-  export TEST_TMP="$(mktemp -d)"
+  # Under TMPDIR when set, which macOS mktemp -d ignores, so a test can run on another filesystem.
+  export TEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}"/er-test.XXXXXX)"
   export OUTSIDE="$TEST_TMP/outside"
   export REPO="$TEST_TMP/repo"
   export OUT="$TEST_TMP/out"

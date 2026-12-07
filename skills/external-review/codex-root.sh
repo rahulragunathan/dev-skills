@@ -10,12 +10,11 @@
 # exports HEAD to <dir> and deletes the excluded paths from the export.
 #
 # Copies regular-file blobs at HEAD, except under the literal root-relative
-# exclusions, through codex_root_export.py beside this script. It refuses the
-# whole export if any path in HEAD would land elsewhere on this host (on
-# Windows, a device name or a character Windows cannot store; on Windows and
-# macOS, two paths differing only in case) and leaves nothing behind. Omits symlinks and submodules and reports
-# them on stderr. Archive attributes cannot remove or rewrite the exported
-# blobs. The source tree is never edited. <dir> may be a drive-letter path.
+# exclusions, through codex_root_export.py beside this script, which refuses
+# the whole export, and leaves nothing behind, for the names its docstring
+# lists. Omits symlinks and submodules and reports them on stderr. Archive
+# attributes cannot remove or rewrite the exported blobs. The source tree is
+# never edited. <dir> may be a drive-letter path.
 #
 # No .git is exported, so the reviewer needs --skip-git-repo-check. The export
 # has no history: inline phase diffs and plans in the prompt. This is a scope
