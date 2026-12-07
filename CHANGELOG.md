@@ -30,9 +30,10 @@ here — the plugin manifest's version is the only record of them.
   kill-on-close on Windows, assigned before the child starts; the process group on POSIX, ended
   also when the child exits on its own. It runs native programs only and refuses a `.cmd`.
 - **The Codex export is safe on Windows.** `codex_root_export.py` checks HEAD's tree before
-  writing anything: regular files only, and no component Windows cannot hold (`CON`, `NUL.md`,
-  `< > : " | ? *`, a trailing dot or space, a control character) or that collides with another
-  by case. It writes and removes through `\\?\` paths, so a path over 260 characters works,
+  writing anything: regular files only; on Windows, no component Windows cannot hold (`CON`,
+  `NUL.md`, `< > : " | ? *`, a trailing dot or space, a control character); on Windows and
+  macOS, no two paths that differ only in case. macOS and Linux still export a name such as
+  `aux.c`, and Linux exports `Makefile` beside `makefile`. It writes and removes through `\\?\` paths, so a path over 260 characters works,
   and removes a partial export on failure. `codex-root.sh` refuses an existing destination, and
   `codex-root.sh --remove <dir>` is the cleanup.
 - **Gemini gets its prompt on stdin, with every tool denied.** `agy_stream.py` writes the

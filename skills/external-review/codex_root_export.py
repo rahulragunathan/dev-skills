@@ -13,14 +13,14 @@ refused by --remove, which never follows one. Exit 0 on success; 1 with the reas
 after removing <dest> and anything written into it; 64 on usage.
 
 Every path in HEAD's tree is checked before anything is written, and the export is refused if
-any path would land somewhere other than where git says on some OS:
+any path would land somewhere other than where git says on this host:
 
-- a component that is `.`, `..` or `.git` in any case, or holds `\\`, a control character or one
-  of `< > : " | ? *`, or ends in a dot or a space (Windows drops those);
-- a component whose stem is a Windows device name (`CON`, `nul.md`, `COM1.txt`, ...);
-- two paths that differ only in case at any level (`Guide/a` and `guide/b`), which a
-  case-insensitive filesystem would merge;
-- a name that is not UTF-8.
+- everywhere, a component that is `.`, `..` or `.git` in any case, or a name that is not UTF-8;
+- on Windows, a component that holds `\\`, a control character or one of `< > : " | ? *`, ends
+  in a dot or a space (Windows drops those), or whose stem is a device name (`CON`, `nul.md`,
+  `COM1.txt`, ...);
+- on Windows and macOS, two paths that differ only in case at any level (`Guide/a` and
+  `guide/b`), which a case-insensitive filesystem would merge. Linux keeps case.
 
 Paths under an exclusion are neither checked nor written. Symlinks and submodules are checked like
 any other path, then omitted and named on stderr. On Windows every write and removal goes through a `\\\\?\\` path, so a file deeper
@@ -36,6 +36,7 @@ import subprocess
 import sys
 
 WINDOWS = os.name == "nt"
+FOLDS_CASE = WINDOWS or sys.platform == "darwin"   # APFS folds case by default
 FORBIDDEN = re.compile(r'[\\<>:"|?*\x00-\x1f\x7f]')
 DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?")
 
@@ -69,6 +70,8 @@ def long_path(path: str) -> str:
 def component_problem(part: str) -> str | None:
     if part in (".", "..") or part.lower() == ".git":
         return "is a reserved name"
+    if not WINDOWS:
+        return None
     if FORBIDDEN.search(part):
         return "holds a character Windows cannot store (\\ < > : \" | ? * or a control character)"
     if part.endswith((".", " ")):
@@ -102,11 +105,12 @@ def tree(repo: str, exclusions: list[str]) -> list[tuple[str, str, str]]:
             if problem:
                 raise Refused(f"refusing {path!r}: {part!r} {problem}")
         # Every prefix, so a folder that differs only in case is caught as well as a file.
-        for depth in range(1, len(parts) + 1):
-            prefix = "/".join(parts[:depth])
-            other = seen.setdefault(prefix.casefold(), prefix)
-            if other != prefix:
-                raise Refused(f"refusing {path!r}: {prefix!r} and {other!r} differ only in case")
+        if FOLDS_CASE:
+            for depth in range(1, len(parts) + 1):
+                prefix = "/".join(parts[:depth])
+                other = seen.setdefault(prefix.casefold(), prefix)
+                if other != prefix:
+                    raise Refused(f"refusing {path!r}: {prefix!r} and {other!r} differ only in case")
         if mode not in ("100644", "100755"):
             print(f"OMITTED non-regular tracked path: {path}", file=sys.stderr)
             continue

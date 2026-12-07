@@ -439,9 +439,9 @@ bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root
 ```
 
 It prints the root on success: pass that path as `--root` to `probe.sh` and `codex-loop.sh`, which
-run Codex there. It refuses the whole export when a path in HEAD would land elsewhere on some OS
-(a Windows device name such as `CON`, a character Windows cannot store, two paths differing only
-in case), and leaves nothing behind. When the review is done, remove the export as its own
+run Codex there. It refuses the whole export when a path in HEAD would land elsewhere on this
+host (on Windows, a device name such as `CON` or a character Windows cannot store; on Windows and
+macOS, two paths differing only in case), and leaves nothing behind. When the review is done, remove the export as its own
 command, which also removes paths deeper than 260 characters on Windows:
 
 ```bash
