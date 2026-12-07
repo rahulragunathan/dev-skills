@@ -20,7 +20,8 @@
 # has no history: inline phase diffs and plans in the prompt. This is a scope
 # aid, not read isolation from the original repository or the rest of the host.
 # Remove the export with codex-root.sh --remove <dir> when the review is
-# finished: on Windows it removes paths deeper than 260 characters too.
+# finished: on Windows it removes paths deeper than 260 characters too. It
+# removes only an empty folder or an export, never through a link or junction.
 #
 # Exit 0 when the pruned root is ready; exit 1 on any refusal or failure.
 

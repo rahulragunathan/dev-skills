@@ -39,7 +39,6 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
 | [KI-148](KNOWN_ISSUES.md#ki-148) | Edge cases in phase-workflow's git and evidence helpers | Rare | Critical |
-| [KI-176](KNOWN_ISSUES.md#ki-176) | Edge cases in external-review's export, capture and review loops | Rare | Critical |
 | [KI-151](KNOWN_ISSUES.md#ki-151) | The design-review evidence and grading harness | Likely | High |
 | [KI-175](KNOWN_ISSUES.md#ki-175) | Codex reviews with the user's configuration and the repository's credentials | Likely | High |
 | [KI-153](KNOWN_ISSUES.md#ki-153) | The repro sandbox grants more than its guarantees say | Rare | High |
@@ -55,6 +54,7 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-167](KNOWN_ISSUES.md#ki-167) | The documented-call tests skip Python helpers and stop at --help | Likely | Medium |
 | [KI-172](KNOWN_ISSUES.md#ki-172) | Edge cases in repo_manager.py's Azure DevOps side | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
+| [KI-176](KNOWN_ISSUES.md#ki-176) | Edge cases in external-review's export, capture and review loops | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
 | [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in this repository's test suites | Likely | Low |
 | [KI-163](KNOWN_ISSUES.md#ki-163) | Review-record rules leave some rows ambiguous | Rare | Low |

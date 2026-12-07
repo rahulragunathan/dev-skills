@@ -37,7 +37,9 @@ here — the plugin manifest's version is the only record of them.
   case-folding folder refuses `Makefile` beside `makefile`, and a case-sensitive one, on macOS
   too, stores both. It writes and removes through `\\?\` paths, so a path over 260 characters works,
   and removes a partial export on failure. `codex-root.sh` refuses an existing destination, and
-  `codex-root.sh --remove <dir>` is the cleanup.
+  `codex-root.sh --remove <dir>` is the cleanup. It removes only an empty folder or an export,
+  which carries a `.codex-root-export` marker, and refuses a link or a Windows junction,
+  `link/.` included, so a wrong path cannot remove the scratchpad or what a link reaches.
 - **Gemini gets its prompt on stdin, with every tool denied.** `agy_stream.py` writes the
   request agy reads with `--input-format stream-json`, so no prompt meets the Windows
   command-line cap, and the session settings deny every tool class. One completion rule serves
@@ -79,11 +81,11 @@ here — the plugin manifest's version is the only record of them.
   discovery detects the Microsoft Store `python3` stub by running it, and shows a malformed
   Codex cache's decode error.
 - **`capture.sh`** resolves base and head to commits once, and refuses a name holding a newline
-  or a carriage return in any part, a file it cannot read, a text change marked `-diff`, and an
-  output path that exists. The export runs git from
+  or a carriage return in any part, a file it cannot read, a text change marked `-diff`, an
+  output path that exists, and an `--exclude` that matches no tracked, changed, deleted or
+  untracked file, so a typo cannot send the area it meant to keep out. The export runs git from
   outside the repository, so on Windows the working-folder search never finds a `git.exe`
-  committed at its root (a `PATH` entry naming the checkout still would, KI-177), and
-  `--remove` refuses a link. With the export checks above, closes KI-152.
+  committed at its root (a `PATH` entry naming the checkout still would, KI-177). With the export checks above, closes KI-152.
 - **`progress.sh` on Linux** reads file times with GNU `stat` first, and finds a running Codex
   attempt by its log. The failure probe runs under `deadline.py`. With the loop, rung and
   completion fixes, closes KI-159.

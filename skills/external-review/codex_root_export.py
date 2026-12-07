@@ -8,9 +8,12 @@ Run from the repository root; codex-root.sh calls it after its own checks. <dest
 empty. The exporter moves into <dest>'s parent and runs git with -C pointing at the repository,
 never from inside it: on Windows, CreateProcess looks for a bare program name in the calling
 process's own working folder before PATH, so a git.exe committed to the repository would run.
-A child's cwd= does not change that search, so the move is os.chdir. A <dest> that is a link is
-refused by --remove, which never follows one. Exit 0 on success; 1 with the reason on stderr,
-after removing <dest> and anything written into it; 64 on usage.
+A child's cwd= does not change that search, so the move is os.chdir. Exit 0 on success; 1 with
+the reason on stderr, after removing <dest> and anything written into it; 64 on usage.
+
+The export writes a marker file, .codex-root-export, before any blob. --remove removes only an
+empty folder or one holding that marker, so a wrong path cannot remove the scratchpad. It
+refuses a <dest> that is a link or a Windows junction, `link/.` included, and never follows one.
 
 Every path in HEAD's tree is checked before anything is written, and the export is refused for:
 
@@ -41,6 +44,7 @@ import sys
 
 WINDOWS = os.name == "nt"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+MARKER = ".codex-root-export"
 FORBIDDEN = re.compile(r'[\\<>:"|?*]')
 DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?")
 
@@ -120,6 +124,8 @@ def tree(repo: str, exclusions: list[str]) -> list[tuple[str, str, str]]:
 def export(repo: str, dest: str, exclusions: list[str]) -> None:
     files = tree(repo, exclusions)
     root = long_path(dest)
+    with open(os.path.join(root, MARKER), "w", encoding="utf-8", newline="\n") as f:
+        f.write("A Codex export of HEAD. Remove it with codex-root.sh --remove.\n")
     # One git process for every blob: a process per file costs seconds on Windows.
     with subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as git:
@@ -153,15 +159,31 @@ def check_stored(root: str, paths: list[str]) -> None:
                       " (its filesystem folds case or rewrites names)")
 
 
+def is_link(path: str) -> bool:
+    """True for a symlink, and on Windows for a junction, which islink misses before 3.12."""
+    if os.path.islink(path):
+        return True
+    return WINDOWS and bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def remove(dest: str) -> None:
     def writable(function, path, _exc):   # a read-only file blocks removal on Windows
+        if function not in (os.unlink, os.rmdir):   # never report another failure as removed
+            raise OSError(f"cannot remove {path}")
         os.chmod(path, stat.S_IWRITE)
         function(path)
-    path = long_path(dest)
+    path = long_path(os.path.abspath(dest))   # abspath folds link/. into link
     if not os.path.lexists(path):
         return
-    if os.path.islink(path):
-        raise OSError(f"{dest} is a link; refusing to remove through it")
+    if is_link(path):
+        raise OSError(f"{dest} is a link or junction; refusing to remove through it")
+    marker = os.path.join(path, MARKER)
+    marked = os.path.isfile(marker) and not is_link(marker)   # isfile follows a link
+    if not marked:
+        with os.scandir(path) as entries:
+            empty = next(entries, None) is None
+    if not marked and not empty:
+        raise OSError(f"{dest} is not an export (it holds no {MARKER}); refusing to remove it")
     if sys.version_info >= (3, 12):   # onerror, the 3.9 name, warns from 3.12
         shutil.rmtree(path, onexc=writable)
     else:

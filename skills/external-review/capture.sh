@@ -14,7 +14,8 @@
 # excluded. Use it for an area that is out of scope for the review — a
 # component being rebuilt, or one with its own phase. Naming the exclusion in
 # the review prompt does not remove the files; this does. Repeatable, and
-# refused in plan mode, which captures a single named file.
+# refused in plan mode, which captures a single named file. An exclusion that
+# matches no tracked, changed, deleted or untracked file is refused as a typo.
 #
 # Writes into <outdir>:
 #   bundle.txt    what is sent to the reviewer
@@ -284,6 +285,23 @@ case "$MODE" in
     ;;
   *) echo "unknown mode: $MODE"; exit 1 ;;
 esac
+
+# A mistyped exclusion would leave the area it meant in the bundle. Each must match a tracked
+# file, a file the phase changed or deleted, or an untracked one: the index and the disk alone
+# miss a deletion, and the phase's changes alone miss an area it left alone.
+for spec in ${EXTRA_EXCL[@]+"${EXTRA_EXCL[@]}"}; do
+  e="${spec#:(top,exclude)}"
+  git ls-files --error-unmatch -- ":(top)$e" >/dev/null 2>&1 && continue
+  if [ "$MODE" = phase ]; then
+    matched="$(git diff --no-renames --name-only "$FORK_C" "$HEAD_C" -- ":(top)$e")" \
+      || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
+    [ -n "$matched" ] && continue
+    matched="$(git ls-files --others --exclude-standard --full-name -- ":(top)$e")" \
+      || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
+    [ -n "$matched" ] && continue
+  fi
+  echo "EXCLUSION MATCHES NOTHING: $e"; exit 1
+done
 
 nul() { tr -cd '\0' < "$1" 2>/dev/null | wc -c | tr -d ' '; }
 numeric() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }

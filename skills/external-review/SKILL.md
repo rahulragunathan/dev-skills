@@ -312,7 +312,7 @@ Prompt drift between the two reviewers corrupts the agree/disagree triage. Compo
 
    **Send only the entries in scope for this phase.** Where a component is being rebuilt or is otherwise off the table, its entries are noise: the reviewers spend the pass re-deriving bugs in code nobody is going to touch, and the real findings compete with them. Name the excluded area in the preamble — *"`billing` and `export` are being rebuilt; their open issues are out of scope, do not report on those two modules"* — rather than silently dropping the IDs, so a reviewer that finds something there can still say so in one line. Scope exclusions are per-review; nothing leaves the roadmap files.
 
-   **Keep an excluded area out of the bundle as well as out of the preamble.** A reviewer reads what it is given, and an instruction not to report on a skill whose files sit in front of it does not hold — that was measured, not assumed. Pass `--exclude <path>` to `capture.sh` once per excluded area, and keep the preamble sentence too, so a reviewer meeting a reference to the area elsewhere can still say so in one line. The excluded files leave the manifest and appear in the excluded count, so the reconciliation still names them. `--exclude` is refused in `plan` mode, which captures a single named file.
+   **Keep an excluded area out of the bundle as well as out of the preamble.** A reviewer reads what it is given, and an instruction not to report on a skill whose files sit in front of it does not hold — that was measured, not assumed. Pass `--exclude <path>` to `capture.sh` once per excluded area, and keep the preamble sentence too, so a reviewer meeting a reference to the area elsewhere can still say so in one line. The excluded files leave the manifest and appear in the excluded count, so the reconciliation still names them. `--exclude` is refused in `plan` mode, which captures a single named file, and wherever it matches nothing, since a typo would leave the area in the bundle.
 3. **Focus list** by mode:
    - *plan*: gaps and missing steps, risks and failure modes, sequencing problems, simpler approaches missed, anything underspecified.
    - *phase / repo*: real bugs (report everything, do not self-filter for severity), silent failures, security issues, design choices that will not hold up, code duplication/consolidation opportunities, genuinely missing test coverage; plus doc-vs-code contradictions (README, ARCHITECTURE, AGENTS.md or CLAUDE.md, the roadmap files where the repo has them, CHANGELOG).
@@ -444,7 +444,9 @@ run Codex there. It refuses the whole export, and leaves nothing behind, for a n
 control character, on Windows a device name such as `CON` or a character Windows cannot store,
 and any file the destination did not store under its own name: two paths differing only in case
 on a case-folding folder, or a trailing dot a FAT or SMB mount drops. When the review is done, remove the export as its own
-command, which also removes paths deeper than 260 characters on Windows:
+command, which also removes paths deeper than 260 characters on Windows. It removes only an
+empty folder or an export, which carries a `.codex-root-export` marker, and never through a link
+or junction:
 
 ```bash
 bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \

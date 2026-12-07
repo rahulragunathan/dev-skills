@@ -137,85 +137,6 @@ that can start with `-`, and match targets literally (`:(literal)`).
 
 ---
 
-<a id="ki-176"></a>
-
-## KI-176 — Edge cases in external-review's export, capture and review loops
-
-**Severity:** Critical
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Code
-**Where:** [codex_root_export.py](../skills/external-review/codex_root_export.py) — `def remove(dest: str)` · [capture.sh](../skills/external-review/capture.sh) — `perl -e 'exit(-B $ARGV[0] ? 0 : 1)'`
-
-### What Happens
-
-- `codex-root.sh --remove <dir>` removes any folder it is given; it does not check that the
-  folder is an export, so a wrong placeholder can remove the whole scratchpad.
-- `capture.sh` withholds an empty file as binary, because Perl's `-B` is true for an empty
-  file. It fails closed: the file is counted as withheld, never sent.
-- `capture.sh` accepts a file whose named diff driver is set `binary`, which still reaches the
-  bundle as `Binary files differ`, and reads a failed `git check-attr` as no attribute.
-  Source: gpt-6.2-sol:high (sol-7), gemini-4-neon-high (neon-c1-12).
-- The export does not check the blob size `git cat-file` declares or git's exit status, so an
-  interrupted read can leave a short file. Source: gpt-6.2-sol:high (sol-10),
-  gemini-4-neon-high (neon-c1-9).
-- `codex-root.sh` calls `cygpath -u` for a destination shaped like `a:/out` without checking it
-  exists, which fails on POSIX. Source: gemini-4-neon-high (neon-c1-14).
-- The loops' output check accepts a numbered line anywhere in the answer, a fenced example
-  included; a Gemini run that exits 0 with no stream is recorded failed, not cut off, when
-  stderr says it timed out; `progress.sh` flags a run past 25 minutes whatever its bound.
-  Source: gpt-6.2-sol:high (sol-11, sol-14), gemini-4-neon-high (neon-c1-6).
-- From pass 2: the output check also accepts `1.***` with no finding text, and refuses
-  `__1.__`; `capture.sh` ignores an `--exclude` that matches nothing, so a typo leaves the area
-  in the bundle (a check against the index and the disk refused a path the phase deleted, so it
-  was taken out); a folder whose resolved path ends in a newline still loses it in `$(pwd -P)`,
-  in capture and in the loops' scratchpad path, and a relative scratchpad under `CDPATH` gives
-  two lines; `--remove` refuses a final link but not a linked parent, `link/.`, or a Windows
-  junction. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
-- Also from pass 2: `gemini-loop.sh` and `preflight.sh` do not refuse a scratchpad inside the
-  repository, where agy's workspace discovery would still find the repository's rules
-  (`capture.sh` does refuse one); `deadline.py` passes on a child's own exit status 124, which
-  the Codex loop reads as its deadline. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
-- From pass 3: a run that exits non-zero is never judged, so a stream where a tool ran can still
-  be deleted after a confirmed downshift; the probe gate matches the verdict's text, which a
-  tool name could carry; an ERROR result with no `response`, or a stream with no result, skips
-  the probe; a `step_update` event with no payload passes. Source: gpt-6.2-sol:high,
-  gemini-4-neon-high (pass 3).
-- From passes 4 and 5, after the export checks names in the destination: on Python 3.9 the
-  check's `os.walk` recurses, so a tree about 1,000 folders deep raises `RecursionError` after
-  writing, which `main()` does not catch, and the export is left; an interrupt, or a Windows
-  handle that blocks deletion, also leaves a written export, though SKILL.md says a refusal
-  leaves nothing; an omitted symlink `Guide` beside `guide/b.md` opens that folder on a
-  case-folding disk; a file beside a folder of the same folded name is refused with the raw
-  `OSError` text, not a named reason; C1 controls such as U+0085 pass the control-character
-  check; the module docstring renders the `\\?\\` prefix as `\?\`. SKILL.md's probe gate omits
-  the deadline and the stderr match and the ERROR-without-`response` case above, and its
-  failure-probe classes omit `MISSING` and a blank `FAILED` excerpt. Source: gpt-6.2-sol:high,
-  gemini-4-neon-high (passes 4 and 5).
-- Severity is Critical for `--remove` through a linked parent or a Windows junction, which
-  deletes what it reaches; a mistyped `--exclude`, which sends what was meant to stay out, is
-  High. Rated Critical from pass 4: gpt-6.2-sol:high.
-
-### Steps To Reproduce
-
-1. Make a scratchpad holding `rungs` and an empty folder `codex-root`.
-2. Run `codex-root.sh --remove "<scratchpad>"`, the scratchpad given by mistake for the export.
-3. It removes the whole scratchpad; it should refuse a folder that is not an export.
-
-### Example Scenario
-
-A placeholder left unfilled in the cleanup step names the scratchpad, and the rung file and
-every pass's output go with the export.
-
-### Notes For A Fix
-
-Refuse `--remove` for a folder that is not a `codex-root` export, and treat an empty file as
-text.
-
-**Source:** /code-review high, and the real review run — phase review, external-review on Windows 2026-12-05.
-
----
-
 <a id="ki-151"></a>
 
 ## KI-151 — The design-review evidence and grading harness
@@ -884,6 +805,78 @@ A new skill example breaks a text test for a reason unrelated to its content.
 One small parser, imported by the rest; this repository already has three callers.
 
 **Source:** gpt-6.2-sol:high, gemini-4-neon-high — repo review, roadmap reset 2026-11-29.
+
+---
+
+<a id="ki-176"></a>
+
+## KI-176 — Edge cases in external-review's export, capture and review loops
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [codex_root_export.py](../skills/external-review/codex_root_export.py) — `def check_stored(` · [capture.sh](../skills/external-review/capture.sh) — `perl -e 'exit(-B $ARGV[0] ? 0 : 1)'`
+
+### What Happens
+
+- `capture.sh` withholds an empty file as binary, because Perl's `-B` is true for an empty
+  file. It fails closed: the file is counted as withheld, never sent.
+- `capture.sh` accepts a file whose named diff driver is set `binary`, which still reaches the
+  bundle as `Binary files differ`, and reads a failed `git check-attr` as no attribute.
+  Source: gpt-6.2-sol:high (sol-7), gemini-4-neon-high (neon-c1-12).
+- The export does not check the blob size `git cat-file` declares or git's exit status, so an
+  interrupted read can leave a short file. Source: gpt-6.2-sol:high (sol-10),
+  gemini-4-neon-high (neon-c1-9).
+- `codex-root.sh` calls `cygpath -u` for a destination shaped like `a:/out` without checking it
+  exists, which fails on POSIX. Source: gemini-4-neon-high (neon-c1-14).
+- The loops' output check accepts a numbered line anywhere in the answer, a fenced example
+  included; a Gemini run that exits 0 with no stream is recorded failed, not cut off, when
+  stderr says it timed out; `progress.sh` flags a run past 25 minutes whatever its bound.
+  Source: gpt-6.2-sol:high (sol-11, sol-14), gemini-4-neon-high (neon-c1-6).
+- From pass 2: the output check also accepts `1.***` with no finding text, and refuses
+  `__1.__`; a folder whose resolved path ends in a newline still loses it in `$(pwd -P)`, in
+  capture and in the loops' scratchpad path, and a relative scratchpad under `CDPATH` gives two
+  lines. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
+- Also from pass 2: `gemini-loop.sh` and `preflight.sh` do not refuse a scratchpad inside the
+  repository, where agy's workspace discovery would still find the repository's rules
+  (`capture.sh` does refuse one); `deadline.py` passes on a child's own exit status 124, which
+  the Codex loop reads as its deadline. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 2).
+- From pass 3: a run that exits non-zero is never judged, so a stream where a tool ran can still
+  be deleted after a confirmed downshift; the probe gate matches the verdict's text, which a
+  tool name could carry; an ERROR result with no `response`, or a stream with no result, skips
+  the probe; a `step_update` event with no payload passes. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (pass 3).
+- From passes 4 and 5, after the export checks names in the destination: on Python 3.9 the
+  check's `os.walk` recurses, so a tree about 1,000 folders deep raises `RecursionError` after
+  writing, which `main()` does not catch, and the export is left; an interrupt, or a Windows
+  handle that blocks deletion, also leaves a written export, though SKILL.md says a refusal
+  leaves nothing; an omitted symlink `Guide` beside `guide/b.md` opens that folder on a
+  case-folding disk; a file beside a folder of the same folded name is refused with the raw
+  `OSError` text, not a named reason; C1 controls such as U+0085 pass the control-character
+  check; the module docstring renders the `\\?\\` prefix as `\?\`. SKILL.md's probe gate omits
+  the deadline and the stderr match and the ERROR-without-`response` case above, and its
+  failure-probe classes omit `MISSING` and a blank `FAILED` excerpt. Source: gpt-6.2-sol:high,
+  gemini-4-neon-high (passes 4 and 5).
+- Severity is Medium: what is left fails closed or needs unusual input. The worst is a
+  scratchpad inside the repository, where agy reads the repository's rules.
+
+### Steps To Reproduce
+
+1. Commit an empty file, `pkg/__init__.py`.
+2. Run `capture.sh repo "<scratchpad>"`.
+3. The file is counted as withheld, binary; it should reach the bundle as an empty text file.
+
+### Example Scenario
+
+A Python repository's empty `__init__.py` files are all reported withheld, and the coverage
+line counts them as material the reviewers never saw.
+
+### Notes For A Fix
+
+Treat an empty file as text, then take the other items one at a time; most fail closed.
+
+**Source:** /code-review high, and the real review run — phase review, external-review on Windows 2026-12-05.
 
 ---
 
