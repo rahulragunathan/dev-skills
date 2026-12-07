@@ -880,6 +880,12 @@ One small parser, imported by the rest; this repository already has three caller
   a staged-only path satisfies an exclusion though capture reads neither the index nor it; a
   refused exclusion has already truncated a reused scratchpad's bundle. Source:
   gpt-6.2-sol:high, gemini-4-neon-high (pass 6).
+- From pass 7, on the wrapper check before `cygpath`: it maps `\` to `/` on every OS, so on
+  POSIX `export\` (a literal backslash) is trimmed to `export`, and a name holding `\..\` or
+  ending in `\.` is refused; it trims a drive root `C:/` or `C:\` to `C:`, which takes the
+  relative branch; drive-relative `C:.` and `C:./` pass its `.` check; an MSYS system-file
+  symlink is followed by `cygpath` even as the last component. Each again reaches only a
+  marked folder, or nothing. Source: gpt-6.2-sol:high, gemini-4-neon-high (pass 7).
 - Severity is Medium: what is left fails closed, needs unusual input, or at worst removes an
   export. The worst otherwise is a scratchpad inside the repository, where agy reads the
   repository's rules. gpt-6.2-sol:high rated the remaining `--remove` paths High; kept at Medium
@@ -1009,6 +1015,9 @@ production boundaries.
   missing bundle; no test reaches the read-only handler's guard or plants a linked marker, and
   the old link test's target-mode check was dropped. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (pass 6).
+- From pass 7: the wrapper's backslash, drive-letter and doubled-separator forms are untested,
+  and the link test checks the exit status, not the refusal's reason. Source:
+  gemini-4-neon-high (pass 7).
 
 ### Steps To Reproduce
 
