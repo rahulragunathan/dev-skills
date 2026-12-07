@@ -15,7 +15,7 @@
 # component being rebuilt, or one with its own phase. Naming the exclusion in
 # the review prompt does not remove the files; this does. Repeatable, and
 # refused in plan mode, which captures a single named file. An exclusion that
-# matches no tracked, changed, deleted or untracked file is refused as a typo.
+# matches nothing in scope is refused as a typo, before anything is captured.
 #
 # Writes into <outdir>:
 #   bundle.txt    what is sent to the reviewer
@@ -184,8 +184,31 @@ capture() {
 
 : > "$OUT/captured.z" || { echo "CANNOT WRITE $OUT/captured.z"; exit 1; }
 
+# A mistyped exclusion would leave the area it meant in the bundle, so each is checked before
+# anything is captured. It must match a tracked file, or in phase mode a file the phase changed
+# or deleted, or an untracked one: the index and the disk alone miss a deletion, and the phase's
+# changes alone miss an area it left alone. Arguments: the resolved fork point and head, or
+# nothing in repo mode.
+check_exclusions() {
+  local spec e matched
+  for spec in ${EXTRA_EXCL[@]+"${EXTRA_EXCL[@]}"}; do
+    e="${spec#:(top,exclude)}"
+    git ls-files --error-unmatch -- ":(top)$e" >/dev/null 2>&1 && continue
+    if [ $# -eq 2 ]; then
+      matched="$(git diff --no-renames --name-only "$1" "$2" -- ":(top)$e")" \
+        || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
+      [ -n "$matched" ] && continue
+      matched="$(git ls-files --others --exclude-standard --full-name -- ":(top)$e")" \
+        || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
+      [ -n "$matched" ] && continue
+    fi
+    echo "EXCLUSION MATCHES NOTHING: $e"; exit 1
+  done
+}
+
 case "$MODE" in
   repo)
+    check_exclusions
     git ls-files -z --full-name -- "$ALL" > "$OUT/all.z" \
       || { echo "LS-FILES FAILED — do not send this bundle"; exit 1; }
     git ls-files -z --full-name -- "$ALL" "${EXCL[@]}" > "$OUT/manifest.z" \
@@ -199,6 +222,7 @@ case "$MODE" in
       && BASE_C="$(git rev-parse --verify --quiet "$ARG^{commit}")" \
       && FORK_C="$(git merge-base "$BASE_C" "$HEAD_C")" \
       || { echo "CANNOT RESOLVE $ARG...HEAD — do not send this bundle"; exit 1; }
+    check_exclusions "$FORK_C" "$HEAD_C"
     git diff --no-renames -z --name-only "$FORK_C" "$HEAD_C" -- "$ALL" > "$OUT/tracked-all.z" \
       && git ls-files --others --exclude-standard -z --full-name -- "$ALL" > "$OUT/untracked-all.z" \
       && cat "$OUT/tracked-all.z" "$OUT/untracked-all.z" > "$OUT/all.z" \
@@ -285,23 +309,6 @@ case "$MODE" in
     ;;
   *) echo "unknown mode: $MODE"; exit 1 ;;
 esac
-
-# A mistyped exclusion would leave the area it meant in the bundle. Each must match a tracked
-# file, a file the phase changed or deleted, or an untracked one: the index and the disk alone
-# miss a deletion, and the phase's changes alone miss an area it left alone.
-for spec in ${EXTRA_EXCL[@]+"${EXTRA_EXCL[@]}"}; do
-  e="${spec#:(top,exclude)}"
-  git ls-files --error-unmatch -- ":(top)$e" >/dev/null 2>&1 && continue
-  if [ "$MODE" = phase ]; then
-    matched="$(git diff --no-renames --name-only "$FORK_C" "$HEAD_C" -- ":(top)$e")" \
-      || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
-    [ -n "$matched" ] && continue
-    matched="$(git ls-files --others --exclude-standard --full-name -- ":(top)$e")" \
-      || { echo "CANNOT CHECK EXCLUSION: $e"; exit 1; }
-    [ -n "$matched" ] && continue
-  fi
-  echo "EXCLUSION MATCHES NOTHING: $e"; exit 1
-done
 
 nul() { tr -cd '\0' < "$1" 2>/dev/null | wc -c | tr -d ' '; }
 numeric() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }

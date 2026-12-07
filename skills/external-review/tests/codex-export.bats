@@ -195,6 +195,18 @@ link_to() {
   [ -e "$TEST_TMP/link" ] || false
 }
 
+@test "--remove refuses a path holding .., which names a folder by spelling, not where it leads" {
+  # Fails if --remove folds .. by name: hop/../export reads as the export beside hop, while the
+  # system would follow hop into another folder first.
+  printf 'x\n' > a.md && git add a.md && git commit -qm a
+  run --separate-stderr export_head
+  [ "$status" -eq 0 ] || { echo "$stderr"; false; }
+  mkdir -p "$TEST_TMP/elsewhere/deep"; link_to "$TEST_TMP/elsewhere/deep" "$TEST_TMP/hop"
+  run --separate-stderr bash "$CODEX_ROOT" --remove "$TEST_TMP/hop/../export"
+  [ "$status" -eq 1 ] || { echo "removed by spelling: $stderr"; false; }
+  [ -f "$DEST/a.md" ] || false
+}
+
 @test "--remove refuses a folder that is not an export, and leaves its files" {
   # Fails if --remove deletes any folder it is given: a wrong placeholder removes the scratchpad.
   mkdir "$TEST_TMP/pad"; printf 'rungs\n' > "$TEST_TMP/pad/rungs"

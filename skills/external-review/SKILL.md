@@ -445,8 +445,8 @@ control character, on Windows a device name such as `CON` or a character Windows
 and any file the destination did not store under its own name: two paths differing only in case
 on a case-folding folder, or a trailing dot a FAT or SMB mount drops. When the review is done, remove the export as its own
 command, which also removes paths deeper than 260 characters on Windows. It removes only an
-empty folder or an export, which carries a `.codex-root-export` marker, and never through a link
-or junction:
+empty folder or an export, which carries a `.codex-root-export` marker, and refuses a path that
+is itself a link or junction or that holds `..`:
 
 ```bash
 bash "${SKILL_DIR:?set SKILL_DIR to the folder holding this SKILL.md}/codex-root.sh" \

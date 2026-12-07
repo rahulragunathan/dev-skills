@@ -336,6 +336,8 @@ refute_canary() {
   run bash "$CAPTURE" --exclude skills/hold repo "$OUT"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
   [[ "$output" == *"EXCLUSION MATCHES NOTHING: skills/hold"* ]] || { echo "$output"; false; }
+  # The refusal comes before capture, so no bundle holds the area meant to stay out.
+  ! grep -q 'HELD-CONTENT' "$OUT/bundle.txt" || { echo "bundle written before the refusal"; false; }
 }
 
 @test "phase: an --exclude naming a deleted file or an unchanged tracked one is accepted" {

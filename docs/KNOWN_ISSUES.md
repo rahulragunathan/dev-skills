@@ -858,6 +858,11 @@ One small parser, imported by the rest; this repository already has three caller
   the deadline and the stderr match and the ERROR-without-`response` case above, and its
   failure-probe classes omit `MISSING` and a blank `FAILED` excerpt. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (passes 4 and 5).
+- From /code-review high, after the `--remove` and `--exclude` fixes: the export marker is a
+  file name only, so any folder holding a file named `.codex-root-export`, an export of a
+  repository that tracks that name included, counts as an export; `capture.sh` matches
+  `--exclude` as a glob and `codex-root.sh` literally, so one scope list can pass one script
+  and fail the other.
 - Severity is Medium: what is left fails closed or needs unusual input. The worst is a
   scratchpad inside the repository, where agy reads the repository's rules.
 

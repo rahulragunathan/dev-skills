@@ -13,7 +13,9 @@ the reason on stderr, after removing <dest> and anything written into it; 64 on 
 
 The export writes a marker file, .codex-root-export, before any blob. --remove removes only an
 empty folder or one holding that marker, so a wrong path cannot remove the scratchpad. It
-refuses a <dest> that is a link or a Windows junction, `link/.` included, and never follows one.
+refuses a <dest> that is itself a link or a Windows junction, `link/.` included, or that holds
+`..`, which abspath would fold by name rather than by where it leads. A linked parent is
+followed: what it reaches is removed only if it holds the marker.
 
 Every path in HEAD's tree is checked before anything is written, and the export is refused for:
 
@@ -172,6 +174,8 @@ def remove(dest: str) -> None:
             raise OSError(f"cannot remove {path}")
         os.chmod(path, stat.S_IWRITE)
         function(path)
+    if ".." in re.split(r"[\\/]", dest):
+        raise OSError(f"{dest} holds '..'; name the export directly")
     path = long_path(os.path.abspath(dest))   # abspath folds link/. into link
     if not os.path.lexists(path):
         return
