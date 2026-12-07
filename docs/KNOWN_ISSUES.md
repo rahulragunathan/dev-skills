@@ -866,7 +866,7 @@ One small parser, imported by the rest; this repository already has three caller
 - From pass 6, on the `--remove` and `--exclude` fixes. Each path below reaches only a folder
   that holds the marker or is empty, so the most it removes is an export: on Windows a `\\?\`
   operand with a trailing separator, or a drive-relative `C:..`, passes the link and `..`
-  checks, and Git Bash's `cygpath` may fold `link/.` or `..` before Python sees it; a linked
+  checks; a linked
   parent can reach another review's export; the empty-folder branch checks, then calls
   `rmtree`, so a file added in between goes too, and an empty folder that is not an export is
   removed, through a linked parent too; the marker is opened without `O_EXCL`, so a link

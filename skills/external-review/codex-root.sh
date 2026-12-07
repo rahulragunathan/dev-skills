@@ -48,6 +48,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -n "$REMOVE" ]; then
+  # Checked before any conversion: Git Bash's cygpath resolves link/., link/ and .. through a
+  # junction, so Python would see the target and not the link. A trailing separator is dropped,
+  # which leaves a link as the last component, where the exporter refuses it.
+  CHECK="${DEST//\\//}"
+  while [ "${CHECK%/}" != "$CHECK" ] && [ "$CHECK" != / ]; do CHECK="${CHECK%/}"; DEST="${DEST%[/\\]}"; done
+  case "/$CHECK/" in *'/../'*) echo "REMOVE REFUSED: $DEST holds '..'; name the export directly"; exit 1 ;; esac
+  case "/$CHECK" in */.) echo "REMOVE REFUSED: $DEST ends in '.'; name the export directly"; exit 1 ;; esac
+fi
 case "$DEST" in
   /*) ;;
   [A-Za-z]:[/\\]*) DEST="$(cygpath -u "$DEST")" || exit 1 ;;   # Git Bash on Windows

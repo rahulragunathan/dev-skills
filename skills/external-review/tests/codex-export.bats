@@ -187,7 +187,7 @@ link_to() {
   [ "$status" -eq 0 ] || { echo "$stderr"; false; }
   link_to "$DEST" "$TEST_TMP/link"
   local form
-  for form in "$TEST_TMP/link" "$TEST_TMP/link/."; do
+  for form in "$TEST_TMP/link" "$TEST_TMP/link/." "$TEST_TMP/link/"; do
     run --separate-stderr bash "$CODEX_ROOT" --remove "$form"
     [ "$status" -eq 1 ] || { echo "removed through $form: $stderr"; false; }
     [ -f "$DEST/a.md" ] || { echo "$form emptied the export"; false; }
