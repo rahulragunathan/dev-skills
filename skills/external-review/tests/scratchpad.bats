@@ -188,7 +188,7 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
     [ "$left" = "$(basename "$(dirname "$settings")")" ] || { echo "left: $left"; false; }
     local line noted=0
     while IFS= read -r line; do
-      [[ "$line" == "note: could not remove $pad/$left: [WinError 32]"* ]] && noted=1
+      case "$line" in "note: could not remove $pad/$left: [WinError 32]"*) noted=1 ;; esac
     done <<< "$output"
     [ "$noted" = 1 ] || { echo "$output"; false; }
   else
