@@ -1018,6 +1018,16 @@ production boundaries.
 - From pass 7: the wrapper's backslash, drive-letter and doubled-separator forms are untested,
   and the link test checks the exit status, not the refusal's reason. Source:
   gemini-4-neon-high (pass 7).
+- From pass 8: `require_symlinks` reads any `ln -s` failure as a missing capability, and its
+  probe is a file link beside `$TEST_TMP`, not the folder link or output path the test makes;
+  teardown's `rm -rf` can still meet the lock the preflight test accepts; the missing-scanner
+  test keeps git's whole folder on `PATH`, which can hold a real `osv-scanner`; QC T1-3 passes
+  260 characters under a temp folder deeper than about 140; CI runs Python in UTF-8 mode with
+  no `claude`, so it cannot catch the manifest test's decoding reverted. Source:
+  gpt-6.2-sol:high, gemini-4-neon-high (pass 8).
+- From pass 9: the two CI checks read an empty `CI` as unset, so a workflow that clears it
+  restores both local allowances; the preflight test compares only the leftover's name with the
+  folder that held `--settings`, not its full path. Source: gpt-6.2-sol:high (pass 9).
 
 ### Steps To Reproduce
 
