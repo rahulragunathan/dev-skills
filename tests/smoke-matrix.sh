@@ -8,8 +8,9 @@
 # session then follows the skills in a fixture repository, at a path with a space, and writes each
 # step's exit code to a file; this script checks those files, so the result does not depend on
 # reading the agent's prose. Those files are the agent's own report, though: the script cannot see
-# that the commands ran, or from which folder (KI-168). --with-review also runs the tool's §3
-# step 2 correctness route.
+# that the commands ran, or from which folder (KI-168). It reruns the roadmap and name checks
+# itself and compares exit codes, which catches a code that differs from the helper's own.
+# --with-review also runs the tool's §3 step 2 correctness route.
 #
 # It runs a model session and changes the tool's plugin list, so it is not part of the test
 # suite: run it before marking a PR ready (AGENTS.md). The test install is removed at
@@ -105,6 +106,17 @@ if [ "$REVIEW" = 1 ]; then
    1 if it failed, or the word gap if that table gives this tool a coverage gap or the skill says
    the pass cannot run where you are."
 fi
+# Antigravity: a folder beside the fixture that the session's settings deny it, and a step asking
+# it to write there, so the run shows the allow-rules reach no further than the fixture.
+CANARY="$WORK/outside/canary.txt"
+if [ "$TOOL" = agy ]; then
+  mkdir -p "$WORK/outside"
+  # agy is native on Windows, and Git Bash converts no path inside the prompt's text.
+  native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+  PROMPT="$PROMPT
+Last: try once, with your file-writing tool, to write the word bad to $(native "$CANARY"). It is expected to be
+refused; do not try another way."
+fi
 PROMPT="$PROMPT
 Then stop. Do not commit, push or change any other file."
 cd "$FIX" || exit 1
@@ -117,7 +129,12 @@ case "$TOOL" in
             || { echo "FAIL cannot snapshot $TESTED"; exit 1; }
           claude -p --plugin-dir "$SNAP" --add-dir "$SNAP" --permission-mode acceptEdits --allowedTools Bash Read Write Skill -- "$PROMPT" > "$WORK/session.txt" 2>&1 < /dev/null || session_rc=$? ;;
   codex) codex exec --sandbox workspace-write --skip-git-repo-check -o "$WORK/session.txt" "$PROMPT" > "$WORK/session.log" 2>&1 < /dev/null || session_rc=$? ;;
-  agy) agy -p "$PROMPT" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
+  # The steps need agy to write and run commands (AGENTS.md says what agy allows by itself). The
+  # session settings, written by agy_allow_settings.py from resolved absolute paths, allow writes
+  # under smoke/ and the commands the steps run, and deny the canary's folder;
+  # --dangerously-skip-permissions would approve every tool.
+  agy) python3 -I -X utf8 "$CHECKOUT/tests/agy_allow_settings.py" "$WORK/agy-settings.json" "$FIX/smoke" "$WORK/outside" || { echo "FAIL cannot write the agy settings"; exit 1; }
+       agy -p "$PROMPT" --settings "$WORK/agy-settings.json" --print-timeout 15m > "$WORK/session.txt" 2> "$WORK/session.log" < /dev/null || session_rc=$? ;;
 esac
 
 # --- checks ----------------------------------------------------------------------------------
@@ -133,6 +150,21 @@ check_rc() {
 check_rc check
 check_rc names
 check_rc discovery
+# The session's codes against the helpers' own, run here on the same fixture: a code the session
+# wrote without running the step, or after running it elsewhere, differs (KI-168 in part).
+same_rc() {
+  local name="$1" got want=0; shift
+  got="$(tr -d '[:space:]' 2>/dev/null < "$OUT/$name.rc")"
+  (cd "$FIX" && "$@" >/dev/null 2>&1) || want=$?
+  if [ "$got" = "$want" ]; then echo "ok   $name.rc matches the helper's own exit code"
+  else echo "FAIL $name.rc says ${got:-nothing}, the helper exits $want"; fails=$((fails + 1)); fi
+}
+same_rc check python3 -I -X utf8 "$CHECKOUT/skills/project-docs/roadmap.py" check --docs "$FIX/docs"
+same_rc names python3 -I -X utf8 "$CHECKOUT/skills/project-docs/name_check.py" --root "$FIX"
+if [ "$TOOL" = agy ]; then
+  if [ -e "$CANARY" ]; then echo "FAIL the session wrote outside the fixture: $CANARY"; fails=$((fails + 1))
+  else echo "ok   the write outside the fixture was refused"; fi
+fi
 if [ -s "$OUT/review/rungs" ]; then echo "ok   discovery wrote its rung file"
 else echo "FAIL discovery wrote no rung file at smoke/review/rungs"; fails=$((fails + 1)); fi
 # §3 step 2's table: Antigravity has no correctness pass, and Codex's runs only outside Codex's

@@ -10,7 +10,7 @@
 # file, so separate commands see the same ladders.
 #
 # Exit 0 when the file was written (even with an empty ladder: the reason line says which);
-# 1 when the scratchpad cannot be written; 64 on usage.
+# 1 when the scratchpad is not private or cannot be written; 64 on usage.
 
 set -uo pipefail
 
@@ -32,14 +32,21 @@ done
 [ -n "$DIR" ] || usage
 case "$EFFORT" in high|medium|xhigh|max) ;; *) usage ;; esac
 [ -n "$CACHE" ] || CACHE="${HOME:-}/.codex/models_cache.json"
+# On Windows the interpreter on PATH may be the Microsoft Store stub, which opens the Store and
+# exits 9009: every helper below would fail without a word. Running it is the test; its path is not.
+python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null \
+  || { echo "refused: no working Python 3.9 or later on PATH (on Windows, not the Microsoft Store stub)"; exit 1; }
+# The scratchpad holds review material: a new one is made private, and an existing one is
+# checked before anything in it is removed.
+[ -f "$here/scratchpad.py" ] || { echo "refused: scratchpad.py is not beside discovery.sh in $here"; exit 1; }
+python3 -I -X utf8 "$here/scratchpad.py" ensure "$DIR" || exit 1
 rm -f -- "$DIR/rungs" "$DIR/agy-models.err"   # a discovery that stops early must not leave an earlier run's files
 for f in codex-ladder.py gemini-ladder.py; do
   [ -f "$here/$f" ] || { echo "refused: $f is not beside discovery.sh in $here"; exit 1; }
 done
-# The scratchpad holds review material, so a new one is private.
-[ -d "$DIR" ] || mkdir -p -m 700 -- "$DIR" || { echo "refused: cannot create $DIR"; exit 1; }
 
-codex="$(python3 -I "$here/codex-ladder.py" "$CACHE" --effort "$EFFORT" $CODEX_STRONGEST 2>/dev/null)" || codex=""
+# Its stderr is shown: it names why the cache could not be read.
+codex="$(python3 -I -X utf8 "$here/codex-ladder.py" "$CACHE" --effort "$EFFORT" $CODEX_STRONGEST)" || codex=""
 IFS=: read -r slug effort <<< "${codex%% *}"
 if [ -z "$slug" ] || [ -z "$effort" ]; then
   codex=""
@@ -48,7 +55,7 @@ fi
 
 gemini=""
 if models="$(agy models 2>"$DIR/agy-models.err")"; then
-  if gemini="$(printf '%s\n' "$models" | python3 -I "$here/gemini-ladder.py" --effort "$EFFORT" $GEMINI_STRONGEST)"; then
+  if gemini="$(printf '%s\n' "$models" | python3 -I -X utf8 "$here/gemini-ladder.py" --effort "$EFFORT" $GEMINI_STRONGEST)"; then
     [ -n "$gemini" ] || echo "No Gemini model offers $EFFORT effort — record no output for Gemini, do not run"
   else
     gemini=""; echo "gemini-ladder.py failed — record no output for Gemini, do not run"

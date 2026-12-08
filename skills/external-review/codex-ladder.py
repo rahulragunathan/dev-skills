@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Rank the Codex models in Codex's model cache, best reviewer first.
 
-Prints up to three distinct `slug:effort` rungs, space-separated. Exits 1 with
-no output when the cache is missing, not JSON or has no list of models; the
-caller treats that as "no Codex reviewer". A malformed entry is skipped.
+Prints up to three distinct `slug:effort` rungs, space-separated. Exits 1 when
+the cache is missing, not UTF-8, not JSON or has no list of models, with one
+stderr line naming the error's class; the caller treats that as "no Codex
+reviewer". A malformed entry is skipped.
 
 Only models the cache lists as visible are offered. The STRONGEST family
 (Astra) is left out unless --strongest is given: it runs only when the user asks
@@ -82,7 +83,18 @@ def ladder(models: list, effort: str = DEFAULT_EFFORT, strongest: bool = False) 
     return [rung for _, rung in sorted(rungs)][:3]
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("cache", nargs="?", default="~/.codex/models_cache.json")
     ap.add_argument("--effort", choices=EFFORTS, default=DEFAULT_EFFORT,
@@ -92,10 +104,12 @@ def main() -> int:
     args = ap.parse_args()
     path = pathlib.Path(args.cache).expanduser()
     try:
-        models = json.loads(path.read_text())["models"]
-    except (OSError, ValueError, KeyError, TypeError):
+        models = json.loads(path.read_text(encoding="utf-8"))["models"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"codex-ladder.py: cannot read {path}: {type(exc).__name__}", file=sys.stderr)
         return 1
     if not isinstance(models, list):
+        print(f"codex-ladder.py: {path} has no list of models", file=sys.stderr)
         return 1
     rungs = ladder(models, args.effort, args.strongest)
     print(" ".join(rungs))

@@ -7,8 +7,9 @@ already shipped is in [CHANGELOG.md](../CHANGELOG.md).
 
 A plugin of four agent skills. Each exposes a `SKILL.md` that the agent reads and follows.
 Shell helpers implement review capture, reviewer discovery, preflight and invocation, mutation
-restoration, release checks, and each step of the phase gate and merge cycle. Python helpers rank the reviewer models, handle reviewer deadlines, read the phase
-record, scan dependencies with `osv-scanner`, set up and edit roadmap files, check the names docs
+restoration, release checks, and each step of the phase gate and merge cycle. Python helpers rank the reviewer models, read the rung file, keep the review scratchpad
+private, write the Codex export, build Gemini's request and judge its answer, handle reviewer
+deadlines, read the phase record, scan dependencies with `osv-scanner`, set up and edit roadmap files, check the names docs
 mention, and run the design-review test tooling.
 `docs/build_architecture.py` generates the module diagram.
 
@@ -74,7 +75,9 @@ names and values for both, so the step scripts compare them the same way on eith
 
 The reviewers are also the one place this repository sends its own source to a third party.
 The bundle procedure in `external-review` excludes credential-shaped files, skips symlinks
-before reading them, and disables diff conversion filters, in every mode.
+before reading them, and disables diff conversion filters, in every mode. The Codex export
+carries every tracked file not excluded by name, so a committed credential reaches Codex
+(KI-175).
 
 ## Testing
 
@@ -82,8 +85,8 @@ The suites run against scratch repositories and temporary directories:
 
 | Skill | Executable checks |
 | --- | --- |
-| `external-review` | bundle capture, pruned export, discovery's rung file, both review loops, preflight, both model ladders |
-| `phase-workflow` | mutation restoration, release checks, the step scripts (gate, release tag, merge, prune, record checks, red check, Codex review), phase-record parsing, dependency scan against recorded `osv-scanner` answers, bats assertion enumeration |
+| `external-review` | bundle capture, pruned export, discovery's rung file, both review loops, preflight, both model ladders, the scratchpad lock, reviewer deadlines, Gemini's stream-json request and completion rule |
+| `phase-workflow` | mutation restoration, release checks, the step scripts (gate, release tag, merge, prune, record checks, red check, Codex review), phase-record parsing, dependency scan against recorded `osv-scanner` answers and, on Windows CI, a real pinned one, bats assertion enumeration |
 | `project-docs` | roadmap set-up, edits, rating scales and reference verification; the name check |
 | `design-review` | transcript handling, fixture evaluation, Results writer, rollup tooling |
 | repo | the plugin name appears only in the manifests, README, CHANGELOG, phase record and smoke matrix; every script a SKILL.md calls exists, takes the flags it is given and runs from a copy of the plugin at a path with a space, with no `CLAUDE_PLUGIN_ROOT`; nothing names the roadmap machinery's old paths; the release test runs when its file runs directly; skill text holds no argument placeholders or zsh traps, and every fence a suite runs is marked |
@@ -92,10 +95,13 @@ Run them with:
 
 ```bash
 bats skills/*/tests
-python3 -m unittest discover tests
+python3 -X utf8 -m unittest discover tests
 ```
 
-All tests must pass; none is intentionally left red.
+All tests must pass; none is intentionally left red. CI runs every suite, each required, on
+macOS, Linux and Windows (Git Bash) for every pull request, plus Python 3.9 on Windows and on
+macOS, where the suites run under macOS's own bash 3.2. On Windows the suites make real symbolic
+links, so they need Developer Mode turned on or an elevated Git Bash, as the hosted runners have.
 
 `tests/smoke-matrix.sh` is not part of the suites: it installs the plugin in Claude Code, Codex or
 Antigravity and runs a model session, so it runs before a PR is marked ready (AGENTS.md).

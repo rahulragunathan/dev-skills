@@ -16,6 +16,7 @@ teardown() { teardown_capture_env; }
 @test "repo: a symlinked parent directory does not leak its target" {
   # Red if capture tests -L on the final component only: the parent is the
   # symlink, the child looks like an ordinary file, and cat reads through it.
+  require_symlinks
   mkdir -p sub && printf 'inner\n' > sub/ok.txt
   git add -A && git commit -qm sub
   rm -r sub && ln -s "$OUTSIDE" sub
@@ -28,6 +29,7 @@ teardown() { teardown_capture_env; }
 
 @test "repo: a symlinked file is withheld, not followed" {
   # Red if the symlink test is dropped: cat follows the link out of the repo.
+  require_symlinks
   ln -s "$OUTSIDE/secret.txt" leak.txt
   git add -A && git commit -qm link
 
@@ -129,10 +131,16 @@ teardown() { teardown_capture_env; }
   # or if the guard is the block's last command and returns its own status.
   printf 'unreadable\n' > locked.txt
   git add -A && git commit -qm locked
-  chmod 000 locked.txt
+  make_unreadable locked.txt
+  if cat locked.txt >/dev/null 2>&1; then
+    make_readable locked.txt
+    # Git Bash opens files with backup intent, so an elevated administrator (the Windows CI
+    # runner) reads past a deny entry, as root reads past chmod 000.
+    skip "this account reads past a deny entry; no file can be made unreadable to it"
+  fi
 
   run bash "$CAPTURE" repo "$OUT"
-  chmod 644 locked.txt
+  make_readable locked.txt
   [ "$status" -eq 1 ]
   [[ "$output" == *"do not send this bundle"* ]]
 }
@@ -216,6 +224,7 @@ refute_canary() {
 }
 
 @test "phase: tracked symlinks are withheld before building the diff" {
+  require_symlinks
   ln -s "$OUTSIDE/secret.txt" link.txt
   git add -A && git commit -qm link
 
@@ -228,6 +237,7 @@ refute_canary() {
 }
 
 @test "phase: a symlinked parent is withheld before building the diff" {
+  require_symlinks
   mkdir sub
   printf 'PRIVATE-PATCH-CANARY\n' > sub/ok.txt
   git add -A && git commit -qm sub
@@ -320,10 +330,38 @@ refute_canary() {
   ! grep -q 'HELD-CONTENT' "$OUT/bundle.txt"
 }
 
+@test "repo: an --exclude that matches nothing is refused" {
+  # Fails if a mistyped exclusion is ignored: the run exits 0 and the area meant to stay out is
+  # in the bundle.
+  mkdir -p skills/held
+  printf 'HELD-CONTENT\n' > skills/held/notes.md
+  git add -A && git commit -qm held
+
+  run bash "$CAPTURE" --exclude skills/hold repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"EXCLUSION MATCHES NOTHING: skills/hold"* ]] || { echo "$output"; false; }
+  # The refusal comes before capture, so no bundle holds the area meant to stay out.
+  ! grep -q 'HELD-CONTENT' "$OUT/bundle.txt" || { echo "bundle written before the refusal"; false; }
+}
+
+@test "phase: an --exclude naming a deleted file or an unchanged tracked one is accepted" {
+  # Fails if the check reads only the index or the disk, which no longer hold a file the phase
+  # deleted, or only the phase's changes, which do not hold an area the phase left alone.
+  printf 'old\n' > gone.md && mkdir -p skills/held && printf 'HELD\n' > skills/held/notes.md
+  git add -A && git commit -qm base
+  git rm -q gone.md && printf 'new\n' > new.md && git add new.md && git commit -qm phase
+
+  run bash "$CAPTURE" --exclude gone.md phase "$OUT" HEAD~1
+  [ "$status" -eq 0 ] || { echo "deleted: $output"; false; }
+  run bash "$CAPTURE" --exclude skills/held phase "$OUT" HEAD~1
+  [ "$status" -eq 0 ] || { echo "unchanged: $output"; false; }
+}
+
 @test "phase: a deletion under a symlinked parent is withheld" {
   # Red while deletions bypass containment as well as the worktree checks. The
   # rule that a symlinked parent is never read has to hold for every path, not
   # only the ones that still have a copy in the tree.
+  require_symlinks
   mkdir sub
   printf 'PRIVATE-PATCH-CANARY\n' > sub/ok.txt
   printf 'keep\n' > sub/other.txt
@@ -400,6 +438,7 @@ refute_canary() {
 }
 
 @test "plan: credential-shaped physical parents are withheld" {
+  require_symlinks
   mkdir -p "$OUTSIDE/Credentials"
   printf 'SECRET-CANARY\n' > "$OUTSIDE/Credentials/deploy.md"
   ln -s "$OUTSIDE/Credentials" "$OUTSIDE/alias"
@@ -451,10 +490,12 @@ SH
 }
 
 @test "QC T1-3: a read failure remains fatal beyond a pipe buffer of withheld records" {
+  # Many 100-character names rather than fewer long ones: under a deep temp folder a longer
+  # name passes Windows' 260-character limit, which most machines still enforce.
   python3 - <<'PY'
 from pathlib import Path
-for i in range(700):
-    Path(f'z{i:04d}' + 'x'*200).write_text('removed')
+for i in range(1500):
+    Path(f'z{i:04d}' + 'x'*95).write_text('removed')
 PY
   git add -A && git commit -qm large
   python3 - <<'PY'
@@ -484,4 +525,101 @@ SH
     refute_canary
     withheld_for "$name" "credential"
   done
+}
+
+# --- KI-152 ----------------------------------------------------------------
+
+@test "phase: a HEAD moved between capture's steps changes nothing in the bundle" {
+  # Fails if phase mode resolves base...HEAD at each step, so the manifest comes from one commit
+  # and the patch from another (here HEAD moves after the first listing).
+  git branch base
+  printf 'change\n' >> kept.txt && git commit -qam change
+  local blob tree late
+  blob="$(printf 'LATE-CONTENT\n' | git hash-object -w --stdin)"
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git read-tree HEAD
+  GIT_INDEX_FILE="$TEST_TMP/late.idx" git update-index --add --cacheinfo "100644,$blob,late.txt"
+  tree="$(GIT_INDEX_FILE="$TEST_TMP/late.idx" git write-tree)"
+  late="$(git commit-tree "$tree" -p HEAD -m late)"
+  mkdir -p "$TEST_TMP/gitwrap"
+  cat > "$TEST_TMP/gitwrap/git" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" --others "*) [ -e "$TEST_TMP/moved" ] || { "$(command -v git)" update-ref HEAD $late; : > "$TEST_TMP/moved"; } ;; esac
+exec "$(command -v git)" "\$@"
+SH
+  chmod +x "$TEST_TMP/gitwrap/git"
+  PATH="$TEST_TMP/gitwrap:$PATH" run bash "$CAPTURE" phase "$OUT" base
+  [ -e "$TEST_TMP/moved" ] || { echo "HEAD never moved"; false; }
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! grep -q 'LATE-CONTENT' "$OUT/bundle.txt" || false
+  grep -q '^+change' "$OUT/bundle.txt" || false
+}
+
+@test "repo: a name ending in a newline is withheld and its neighbour's bytes stay out" {
+  # Fails if command substitution strips the newline, so capture reads the file named without it
+  # and sends that neighbour's bytes under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  printf 'NEIGHBOUR-BYTES\n' > near.txt
+  printf 'own bytes\n' > "near.txt
+"
+  printf 'cr\n' > "$(printf 'carriage\rreturn.txt')"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
+  # Both records: the newline inside the first name splits it across lines, so count reasons.
+  [ "$(tr '\0' '\n' < "$OUT/withheld.txt" | grep -c 'holds a newline')" -eq 2 ] \
+    || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
+@test "phase: a text change hidden by -diff is withheld, not counted as reviewed" {
+  # Fails if a file whose diff attribute is unset reaches the bundle as "Binary files differ"
+  # and is counted as captured, though the reviewers never saw the change.
+  git branch base
+  printf 'hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > hidden.txt
+  git add -A && git commit -qm hidden
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+  ! grep -q 'Binary files' "$OUT/bundle.txt" || { cat "$OUT/bundle.txt"; false; }
+}
+
+@test "phase: a -diff file is withheld when capture runs from a subfolder" {
+  # Fails if git check-attr reads the repo-root path relative to the working folder, so the
+  # attribute reads unspecified and the hidden change is counted as reviewed.
+  git branch base
+  mkdir -p docs src
+  printf 'src/hidden.txt -diff\n' > .gitattributes
+  printf 'HIDDEN-CHANGE\n' > src/hidden.txt
+  printf 'doc\n' > docs/readme.txt
+  git add -A && git commit -qm hidden
+  cd docs
+  run bash "$CAPTURE" phase "$OUT" base
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  withheld_for "src/hidden.txt" "diff attribute" || { tr '\0' '\n' < "$OUT/withheld.txt"; false; }
+}
+
+@test "a link planted where an output file goes is refused, and its target is untouched" {
+  # Fails if capture writes its bundle through whatever already sits at the artifact's path.
+  require_symlinks
+  printf 'VICTIM\n' > "$TEST_TMP/victim.txt"
+  ln -s "$TEST_TMP/victim.txt" "$OUT/bundle.txt"
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ "$(cat "$TEST_TMP/victim.txt")" = VICTIM ] || false
+}
+
+@test "repo: a folder whose name ends in a newline keeps its neighbour's bytes out" {
+  # Fails if only a trailing newline on the whole path is refused: dirname then strips the one
+  # ending the folder's name, and capture reads the neighbour folder's file under the other name.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) skip "Windows cannot store a newline in a name" ;; esac
+  mkdir -p near "near
+"
+  printf 'NEIGHBOUR-BYTES\n' > near/f.txt
+  printf 'own bytes\n' > "near
+/f.txt"
+  git add -A && git commit -qm names
+  run bash "$CAPTURE" repo "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c 'NEIGHBOUR-BYTES' "$OUT/bundle.txt")" -eq 1 ] || { cat "$OUT/bundle.txt"; false; }
 }

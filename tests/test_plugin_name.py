@@ -95,7 +95,10 @@ class ManifestValidTest(unittest.TestCase):
             with self.subTest(name):
                 run = subprocess.run(
                     [claude, "plugin", "validate", str(ROOT / ".claude-plugin" / name)],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                    # Claude Code writes UTF-8; text=True alone decodes with the locale's code
+                    # page (cp1252 on Windows), which fails on a curly quote and leaves stdout None.
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    stdin=subprocess.DEVNULL, timeout=120,
                 )
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 

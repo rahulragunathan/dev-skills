@@ -10,6 +10,17 @@
 
 load helpers/setup
 
+# codex-loop.sh runs codex through deadline.py, which runs native programs only, so on Windows
+# the fake codex also gets a console-script .exe (helpers/native-fakes.py). Built once per file.
+setup_file() {
+  export NATIVE=""   # never an inherited value: teardown_file removes what it names
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  export NATIVE="$(mktemp -d)"
+  python3 -I -X utf8 "$BATS_TEST_DIRNAME/helpers/native-fakes.py" "$NATIVE/fakes" codex >/dev/null
+}
+
+teardown_file() { [ -z "${NATIVE:-}" ] || rm -rf "$NATIVE"; }
+
 setup() {
   unset CLAUDE_PLUGIN_ROOT   # no helper may depend on it (KI-150)
   setup_capture_env
@@ -28,13 +39,18 @@ setup() {
 write_invoke_script() {
   local er="$TEST_TMP/plugin/skills/external-review"
   mkdir -p "$er" "$TEST_TMP/cbin"
-  cp "$(dirname "$CODEX_ROOT")/codex-loop.sh" "$er/"
+  cp "$(dirname "$CODEX_ROOT")"/{codex-loop.sh,rungs.py,deadline.py} "$er/"
   [ -f "$er/preflight.sh" ] || printf '#!/bin/bash\nexit 1\n' > "$er/preflight.sh"
   printf 'codex %s\ngemini \n' "$1" > "$TEST_TMP/rungs"
   printf 'prompt\n' > "$TEST_TMP/prompt.txt"
   local body='printf "%s\n" "$@" > "$ARGS"; while [ "$1" != -o ]; do shift; done; echo "No findings." > "$2";'
   [ -z "${3:-}" ] || body="$3"
   printf '#!/usr/bin/env bash\nf() { %s }\nf "$@"\n' "$body" > "$TEST_TMP/cbin/codex"; chmod +x "$TEST_TMP/cbin/codex"
+  if [ -n "${NATIVE:-}" ]; then
+    cp "$NATIVE/fakes/bin/codex.exe" "$TEST_TMP/cbin/"
+    FAKE_BASH="$(cygpath -w "$(command -v bash)")"; export FAKE_BASH
+  fi
+  export FAKE_BIN="$TEST_TMP/cbin"
   printf 'PATH="%s:$PATH" bash "%s/codex-loop.sh" --scratchpad "%s" --root "%s" --mode phase --pass 1 --chunk 1 --attempt 1 --prompt-file "%s/prompt.txt"\n' \
     "$TEST_TMP/cbin" "$er" "$TEST_TMP" "$ROOT" "$TEST_TMP" > "$2"
 }
@@ -130,6 +146,7 @@ teardown() { teardown_capture_env; }
 }
 
 @test "export through a symlink into another repository is refused" {
+  require_symlinks
   mkdir "$TEST_TMP/other"
   git -C "$TEST_TMP/other" init -q
   ln -s "$TEST_TMP/other" "$TEST_TMP/alias"
@@ -156,6 +173,7 @@ teardown() { teardown_capture_env; }
 }
 
 @test "adversarial: surviving export links cannot reach an excluded source" {
+  require_symlinks
   ln -s "$REPO/skills/held" alias
   git add alias && git commit -qm alias
   run bash "$CODEX_ROOT" "$ROOT" --exclude skills/held
@@ -179,15 +197,14 @@ teardown() { teardown_capture_env; }
   write_invoke_script 'fixture-model' "$TEST_TMP/invoke.sh"
   ARGS="$TEST_TMP/args" run bash "$TEST_TMP/invoke.sh"
   [ "$status" -eq 0 ]
-  python3 - "$TEST_TMP/args" "$ROOT" <<'PY'
-import pathlib,sys
-args=pathlib.Path(sys.argv[1]).read_text().splitlines()
-assert args[args.index('-C')+1] == sys.argv[2], args
-assert '--skip-git-repo-check' in args, args
-PY
+  # codex is native: on Windows the loop hands it the root as C:/..., the form it reads.
+  local want="$ROOT"; [ -z "${NATIVE:-}" ] || want="$(cygpath -m "$ROOT")"
+  [ "$(grep -A1 -x -- '-C' "$TEST_TMP/args" | sed -n 2p)" = "$want" ] || { cat "$TEST_TMP/args"; false; }
+  grep -qx -- '--skip-git-repo-check' "$TEST_TMP/args"
 }
 
 @test "recheck: explicitly excluding an omitted link still produces a usable root" {
+  require_symlinks
   ln -s "$REPO/skills/held" alias
   git add alias && git commit -qm link
   run bash "$CODEX_ROOT" "$ROOT" --exclude alias --exclude skills/held

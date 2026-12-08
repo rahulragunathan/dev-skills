@@ -28,6 +28,22 @@ import hashlib
 import sys
 
 
+def utf8_stdio() -> None:
+    """Use UTF-8 with LF line endings on the standard streams, whatever the locale says.
+
+    On Windows the locale is cp1252 and print() writes CRLF, which a bash caller then reads.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding="utf-8", newline=None if stream is sys.stdin else "\n")
+
+
+def write_text(path, text: str) -> None:
+    """Write UTF-8 with LF endings on every OS (Path.write_text has no newline before 3.10)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 def split_row(line: str) -> list[str]:
     """Cells of a markdown table row, without the outer empties."""
     return [c.strip() for c in line.rstrip("\n").split("|")[1:-1]]
@@ -97,10 +113,11 @@ def validate_cell(value):
 
 def write_table(path, lines):
     validate_table(lines)
-    path.write_text("".join(lines))
+    write_text(path, "".join(lines))
 
 
 def main() -> int:
+    utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", type=pathlib.Path)
     ap.add_argument("--run", help="value of the Run column identifying the row")
@@ -115,10 +132,10 @@ def main() -> int:
 
     if not args.scenario.is_file():
         sys.exit(f"not a file: {args.scenario}")
-    lines = args.scenario.read_text().splitlines(keepends=True)
+    lines = args.scenario.read_text(encoding="utf-8").splitlines(keepends=True)
     if args.repair_layout:
         hdr_i, headers = find_table(lines)
-        spec = json.loads(args.repair_layout.read_text())
+        spec = json.loads(args.repair_layout.read_text(encoding="utf-8"))
         if spec.get("separator") is True:
             if (hdr_i + 1 >= len(lines) or not lines[hdr_i + 1].lstrip().startswith('|')
                     or not split_row(lines[hdr_i + 1])

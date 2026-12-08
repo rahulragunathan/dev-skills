@@ -11,7 +11,7 @@ import pathlib
 import re
 import sys
 
-from evidence import h16, section, replicate_count, slot_key
+from evidence import h16, section, replicate_count, slot_key, utf8_stdio
 from grade_eval import Evaluator
 
 
@@ -62,9 +62,9 @@ def mechanical_s05(answer, scenario_text):
 
 def load_answer(args, sid):
     if args.answer:
-        answer = args.answer.read_text()
+        answer = args.answer.read_text(encoding="utf-8")
         return answer, {'path': str(args.answer), 'answer_hash': h16(answer), 'source': 'file'}
-    manifest = json.loads((args.evidence / 'manifest.json').read_text())
+    manifest = json.loads((args.evidence / 'manifest.json').read_text(encoding="utf-8"))
     reps = replicate_count(manifest.get('replicates', 1))
     if not args.arm or not 1 <= args.replicate <= reps:
         raise ValueError('evidence selection needs an arm and a valid replicate')
@@ -74,7 +74,7 @@ def load_answer(args, sid):
     path = (args.evidence / record['answer']).resolve()
     if not path.is_relative_to(args.evidence.resolve()):
         raise ValueError('answer path escapes evidence directory')
-    answer = path.read_text()
+    answer = path.read_text(encoding="utf-8")
     if not answer.strip() or h16(answer) != record['answer_hash']:
         raise ValueError('recorded answer is empty or its hash does not match')
     return answer, {'source': 'manifest', 'round': manifest['round'], 'model': manifest['model'],
@@ -85,7 +85,7 @@ def load_answer(args, sid):
 
 def build_report(scenario, answer, provenance, production, judgements=None):
     sid = 'S' + scenario.name[1:3]
-    scenario_text = scenario.read_text()
+    scenario_text = scenario.read_text(encoding="utf-8")
     condition_text = section(scenario_text, 'Failure conditions')
     if not condition_text:
         raise ValueError('scenario has no Failure conditions')
@@ -156,6 +156,7 @@ def build_report(scenario, answer, provenance, production, judgements=None):
 
 
 def main():
+    utf8_stdio()
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--scenario', type=pathlib.Path, required=True)
     source = p.add_mutually_exclusive_group(required=True)
@@ -169,11 +170,11 @@ def main():
     args = p.parse_args()
     try:
         answer, provenance = load_answer(args, 'S' + args.scenario.name[1:3])
-        condition_hash = h16(section(args.scenario.read_text(), 'Failure conditions'))
+        condition_hash = h16(section(args.scenario.read_text(encoding="utf-8"), 'Failure conditions'))
         if provenance.get('condition_hash', condition_hash) != condition_hash:
             raise ValueError('recorded conditions differ; select the archived scenario revision')
         result = build_report(args.scenario, answer, provenance, args.production,
-                              json.loads(args.judgements.read_text()) if args.judgements else None)
+                              json.loads(args.judgements.read_text(encoding="utf-8")) if args.judgements else None)
     except (Exception, SystemExit) as exc:
         print(str(exc), file=sys.stderr); return 3
     if args.json:

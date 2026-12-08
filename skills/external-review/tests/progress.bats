@@ -12,12 +12,16 @@ setup() {
 
 teardown() { rm -rf "$TEST_TMP"; }
 
-# age <file> <minutes>: set a file's modification time that many minutes back.
-age() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
+# age <file> <minutes>: set a file's modification time that many minutes back. os.utime, since
+# BSD date -v exists only on macOS.
+age() { python3 -I -c 'import os, sys, time; t = time.time() - int(sys.argv[2]) * 60; os.utime(sys.argv[1], (t, t))' "$1" "$2"; }
+
+# done_state <output file>: the end state the loops write for a finished attempt.
+done_state() { echo done > "${1%.*}.state"; }
 
 @test "a finished invocation reports its byte count" {
   # Fails if a non-empty output file is not reported as done with its size.
-  printf 'No findings.\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_max.txt"
+  printf 'No findings.\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_max.txt"; done_state "$TEST_TMP/codex_phase_p1_c1_a1_m_max.txt"
   run bash "$PROGRESS" "$TEST_TMP" 1
   [ "$status" -eq 0 ] || false
   [[ "$output" == *"codex c1: done, 13 bytes"* ]]
@@ -42,7 +46,7 @@ age() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
   # Fails if another pass's files or the prompt files appear in the status.
   printf 'x\n' > "$TEST_TMP/codex_phase_p2_c1_a1_m_max.txt"
   printf 'x\n' > "$TEST_TMP/codex_prompt_p1_c1.txt"
-  printf 'x\n' > "$TEST_TMP/gemini_phase_p1_c1_a1_g-high.txt"
+  printf 'x\n' > "$TEST_TMP/gemini_phase_p1_c1_a1_g-high.txt"; done_state "$TEST_TMP/gemini_phase_p1_c1_a1_g-high.txt"
   run bash "$PROGRESS" "$TEST_TMP" 1
   [ "$(printf '%s\n' "$output" | grep -c ':')" -eq 1 ] || false
   [[ "$output" == *"gemini c1: done"* ]]
@@ -162,7 +166,7 @@ age() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
 @test "a superseded empty Codex attempt is not running" {
   # Fails if an empty earlier attempt is reported as running once a later attempt exists.
   : > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
-  printf 'No findings.\n' > "$TEST_TMP/codex_phase_p1_c1_a2_m_high.txt"
+  printf 'No findings.\n' > "$TEST_TMP/codex_phase_p1_c1_a2_m_high.txt"; done_state "$TEST_TMP/codex_phase_p1_c1_a2_m_high.txt"
   run bash "$PROGRESS" "$TEST_TMP" 1
   [[ "$output" == *"codex c1 a1: superseded by a later attempt"* ]] || { echo "$output"; false; }
   [[ "$output" != *"running"* ]]
@@ -171,7 +175,7 @@ age() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
 @test "an unavailable rung's state is not reported beside the rung that answered" {
   # Fails if a rung that left only a `.state` is reported once another rung of the chunk answered.
   echo unavailable > "$TEST_TMP/codex_phase_p1_c1_a1_sol_high.state"
-  printf 'ok\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
+  printf 'ok\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"; done_state "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
   run bash "$PROGRESS" "$TEST_TMP" 1
   [[ "$output" == *"codex c1: done, 3 bytes"* ]] || { echo "$output"; false; }
   [[ "$output" != *"unavailable"* ]] || { echo "$output"; false; }
@@ -207,8 +211,46 @@ age() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
   # Fails if an unavailable rung that left an empty `.txt` is still reported once another rung of the attempt answered.
   : > "$TEST_TMP/codex_phase_p1_c1_a1_sol_high.txt"
   echo unavailable > "$TEST_TMP/codex_phase_p1_c1_a1_sol_high.state"
-  printf 'ok\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
+  printf 'ok\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"; done_state "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
   run bash "$PROGRESS" "$TEST_TMP" 1
   [[ "$output" == *"codex c1: done, 3 bytes"* ]] || { echo "$output"; false; }
   [[ "$output" != *"unavailable"* ]] || { echo "$output"; false; }
+}
+
+# --- the end state is the only proof; portable times; Codex found by its log (W-06, KI-159) ---
+
+@test "an answer with no end state is unfinished, not done" {
+  # Fails if a non-empty output counts as done before its loop wrote the done state: Codex writes
+  # its -o file before the loop has checked the answer.
+  printf 'No findings.\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.txt"
+  run bash "$PROGRESS" "$TEST_TMP" 1
+  [[ "$output" != *"done"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"codex c1: running"*"no end state yet"* ]] || { echo "$output"; false; }
+}
+
+@test "an active Codex run is found by its log" {
+  # Fails if a Codex run that has written only its log, as every running one has, is missing
+  # from the report.
+  echo $(( $(date +%s) - 7 * 60 )) > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.start"
+  printf 'thinking\n' > "$TEST_TMP/codex_phase_p1_c1_a1_m_high.log"; age "$TEST_TMP/codex_phase_p1_c1_a1_m_high.log" 2
+  run bash "$PROGRESS" "$TEST_TMP" 1
+  [[ "$output" == *"codex c1: running 7m, log written 2m ago"* ]] || { echo "$output"; false; }
+}
+
+@test "times are read where stat -f succeeds with other output, as on Linux" {
+  # Fails if progress.sh tries BSD stat -f %m first: GNU stat -f prints file system details and
+  # exits 0, and the arithmetic then fails.
+  mkdir "$TEST_TMP/bin"
+  cat > "$TEST_TMP/bin/stat" <<'SH'
+#!/bin/sh
+case "$1" in
+  -f) printf '  File: "%s"\n    ID: 0 Namelen: 255 Type: apfs\n' "$3"; exit 0 ;;
+  -c) exec python3 -I -c 'import os, sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$3" ;;
+esac
+exit 1
+SH
+  chmod +x "$TEST_TMP/bin/stat"
+  : > "$TEST_TMP/codex_phase_p1_c2_a1_m_max.txt"; age "$TEST_TMP/codex_phase_p1_c2_a1_m_max.txt" 12
+  PATH="$TEST_TMP/bin:$PATH" run bash "$PROGRESS" "$TEST_TMP" 1
+  [[ "$output" == *"codex c2: running 12m"* ]] || { echo "$output"; false; }
 }

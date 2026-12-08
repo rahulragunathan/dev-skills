@@ -62,6 +62,14 @@ PY
   port="$(cat "$BATS_TEST_TMPDIR/port")"
   client='import socket,sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 2).close()'
   python3 -c "$client" "$port" || false
+  if [[ "$(uname -s)" = Darwin ]]; then
+    # /usr/bin/python3 on a hosted runner is an xcrun shim that loads Xcode, which the profile
+    # blocks; nc is a plain binary, and a denied connect says "Operation not permitted".
+    run "$helper" "$fixture" -- /usr/bin/nc -v -z -w 2 127.0.0.1 "$port"
+    [ "$status" -ne 0 ] || { echo "$output"; false; }
+    [[ "$output" == *"Operation not permitted"* ]] || { echo "$output"; false; }
+    return
+  fi
   run "$helper" "$fixture" -- python3 -c '
 import socket, sys
 try:
@@ -101,11 +109,13 @@ SH
   PATH="$fake:$PATH" run "$helper" "$fixture" -- printf '%s' 'two words'
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ -s "$DOCKER_ARGS" ] || false
-  python3 - "$DOCKER_ARGS" "$fixture" <<'PY'
+  # The fixture path goes through a file: on Windows python3 would get it converted to C:/...
+  (cd "$fixture" && pwd -P) > "$BATS_TEST_TMPDIR/fixture-path"
+  python3 - "$DOCKER_ARGS" "$BATS_TEST_TMPDIR/fixture-path" <<'PY'
 from pathlib import Path
 import sys
 args = Path(sys.argv[1]).read_text().splitlines()
-fixture = Path(sys.argv[2]).resolve()
+fixture = Path(sys.argv[2]).read_text().strip()
 assert args[0] == "run" and args[-3:] == ["printf", "%s", "two words"], args
 assert args[args.index("--network") + 1] == "none", args
 mounts = [args[i+1] for i, arg in enumerate(args) if arg in ("--mount", "-v", "--volume")]
@@ -137,4 +147,18 @@ SH
   grep -Fq '(allow file-write* (subpath (param "FIXTURE")))' "$fixture/profile" || false
   ! grep -Eq '\(allow (default|network)' "$fixture/profile" || false
   [ "$(cat "$fixture/command")" = $'echo\ntwo words' ]
+}
+
+@test "repro: on Windows the launcher reports no sandbox and runs nothing" {
+  # Fails if Git Bash falls through to the Docker branch, whose volume syntax and user mapping do
+  # not hold there, and runs the command. Runs on every OS: uname and docker are faked.
+  fake="$BATS_TEST_TMPDIR/bin"
+  mkdir "$fake"
+  printf '#!/bin/sh\necho MINGW64_NT-10.0-26100\n' > "$fake/uname"
+  printf '#!/bin/sh\ntouch "%s/docker-ran"\n' "$BATS_TEST_TMPDIR" > "$fake/docker"
+  chmod +x "$fake/uname" "$fake/docker"
+  PATH="$fake:$PATH" run "$helper" "$fixture" -- touch "$fixture/ran"
+  [ "$status" -eq 3 ] || { echo "$output"; false; }
+  [ "$output" = "NO SANDBOX — verify by reading" ] || false
+  [ ! -e "$BATS_TEST_TMPDIR/docker-ran" ] && [ ! -e "$fixture/ran" ]
 }

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ntpath
 import re
 import shutil
 import os
@@ -45,6 +46,7 @@ import time
 import urllib.parse
 
 METHODS = ("squash", "rebase", "merge")
+WINDOWS = os.name == "nt"
 
 
 class Parser(argparse.ArgumentParser):
@@ -72,12 +74,38 @@ def utf8_stdio() -> None:
 AZ_TOKEN = re.compile(r"[A-Za-z0-9._:/=@+~,-]+")
 
 
+def fully_qualified(folder: str) -> bool:
+    """A PATH entry that names one folder wherever the process runs.
+
+    On Windows `\\tools` (the current drive) and `C:tools` (the current folder on C:) do not,
+    though os.path.isabs() accepts the first before Python 3.13. deadline.py keeps a copy, since
+    neither module imports a sibling.
+    """
+    if not WINDOWS:
+        return os.path.isabs(folder)
+    drive, rest = ntpath.splitdrive(folder)
+    if drive.startswith(("\\\\", "//")):
+        return True
+    return len(drive) == 2 and rest.startswith(("\\", "/"))
+
+
+def path_folders() -> list[str]:
+    """PATH's fully qualified entries. A quoted Windows entry, as installers write one holding
+    spaces, is read without its quotes. deadline.py keeps a copy."""
+    folders = []
+    for entry in os.environ.get("PATH", "").split(";" if WINDOWS else os.pathsep):
+        entry = entry.strip('"') if WINDOWS else entry
+        if entry and fully_qualified(entry):
+            folders.append(entry)
+    return folders
+
+
 def find_program(name: str) -> str | None:
-    """The program's absolute path, from absolute PATH entries only. On Windows, shutil.which()
-    also searches the current folder (Python 3.9 to 3.11 always), so a program planted in the
-    repository could stand in for the host CLI."""
-    folders = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and os.path.isabs(d)]
-    if os.name != "nt":
+    """The program's absolute path, from fully qualified PATH entries only. On Windows,
+    shutil.which() also searches the current folder (Python 3.9 to 3.11 always), so a program
+    planted in the repository could stand in for the host CLI."""
+    folders = path_folders()
+    if not WINDOWS:
         return shutil.which(name, path=os.pathsep.join(folders))
     exts = [""] + [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
     for folder in folders:
@@ -103,7 +131,7 @@ def run(argv: list[str], stdin: str | None = None, cwd: str | None = None) -> st
         bad = [a for a in argv[1:] if not AZ_TOKEN.fullmatch(a)]
         if bad:
             raise Refused(f"refusing to pass {bad[0]!r} to {argv[0]} through cmd.exe")
-        if any(c in exe for c in '%!^&"'):   # cmd.exe would expand them inside the quotes too
+        if any(c in exe for c in "%!"):   # cmd.exe expands them inside the quotes too
             raise Refused(f"refusing to run {exe} through cmd.exe: its path holds a character cmd.exe expands")
         system_cmd = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "cmd.exe")
         command = f'"{system_cmd}" /d /s /c ""{exe}" {" ".join(argv[1:])}"'
