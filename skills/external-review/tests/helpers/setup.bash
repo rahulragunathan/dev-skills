@@ -42,12 +42,15 @@ teardown_capture_env() {
 
 # require_symlinks: skip the test unless this account can make a real symlink. On Windows that
 # takes Developer Mode or the symlink privilege: GitHub's runners have it, most accounts do not.
+# In CI the link tests must run, so there a failed probe fails the test instead of skipping it.
 require_symlinks() {
   local target="$TEST_TMP/.link-probe-target" probe="$TEST_TMP/.link-probe" made=1
   : > "$target"
   ln -s "$target" "$probe" 2>/dev/null && [ -L "$probe" ] || made=0
   rm -f "$probe" "$target"
-  [ "$made" = 1 ] || skip "this account cannot create symlinks (on Windows, turn on Developer Mode)"
+  [ "$made" = 1 ] && return 0
+  [ -z "${CI:-}" ] || { echo "CI cannot create symlinks; the link tests would not run"; return 1; }
+  skip "this account cannot create symlinks (on Windows, turn on Developer Mode)"
 }
 
 # make_unreadable FILE / make_readable FILE: chmod 000 does not stop a read on Windows; a deny

@@ -181,11 +181,16 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
   settings="$(sed -n '/^--settings$/{n;p;}' "$TEST_TMP/agy-args")"
   [[ "$settings" == "$pad"/* ]] || { echo "settings at: $settings"; false; }
   local left; left="$(ls -A "$PAD")"
-  # On Windows another process (a scanner, a child still exiting) can hold the folder past the
-  # retries; it is then left with a note naming it, by design. Anywhere else it must be gone.
-  if [ -n "$left" ] && windows; then
-    [[ "$left" == preflight.* && "$output" == *"note: could not remove "*"/$left: "* ]] \
-      || { echo "$left"; echo "$output"; false; }
+  # On a Windows desktop another process (a scanner, a child still exiting) can hold the folder
+  # past the retries; it is then left with a note naming it, by design. In CI and anywhere else
+  # it must be gone.
+  if [ -n "$left" ] && windows && [ -z "${CI:-}" ]; then
+    [ "$left" = "$(basename "$(dirname "$settings")")" ] || { echo "left: $left"; false; }
+    local line noted=0
+    while IFS= read -r line; do
+      [[ "$line" == "note: could not remove $pad/$left: [WinError 32]"* ]] && noted=1
+    done <<< "$output"
+    [ "$noted" = 1 ] || { echo "$output"; false; }
   else
     [ -z "$left" ] || { echo "$left"; false; }
   fi
