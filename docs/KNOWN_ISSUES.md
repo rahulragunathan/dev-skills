@@ -430,6 +430,10 @@ A grouped entry for `tests/smoke-matrix.sh`.
 - The agy canary counts as refused when the file is absent, though a session that skipped the
   write leaves it absent too; `same_rc` reads a result file `check_rc` already refused.
   Source: gpt-6.2-sol:high (sol-16, sol-17).
+- The Claude Code session can make the review folder itself, with `mkdir -p` (mode 755), before
+  discovery runs. Discovery then refuses the folder as open to others, as it should, and the run
+  fails although the candidate is sound. A rerun passes. Source: smoke matrix on `16115e6`,
+  phase 2 gate (Claude Code `--with-review`).
 
 ### Steps To Reproduce
 
