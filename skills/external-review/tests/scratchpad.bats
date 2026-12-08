@@ -180,5 +180,13 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], creationf
   if windows; then pad="$(cygpath -m "$PAD")"; fi
   settings="$(sed -n '/^--settings$/{n;p;}' "$TEST_TMP/agy-args")"
   [[ "$settings" == "$pad"/* ]] || { echo "settings at: $settings"; false; }
-  [ -z "$(ls -A "$PAD")" ] || { ls -A "$PAD"; false; }
+  local left; left="$(ls -A "$PAD")"
+  # On Windows another process (a scanner, a child still exiting) can hold the folder past the
+  # retries; it is then left with a note naming it, by design. Anywhere else it must be gone.
+  if [ -n "$left" ] && windows; then
+    [[ "$left" == preflight.* && "$output" == *"note: could not remove "*"/$left: "* ]] \
+      || { echo "$left"; echo "$output"; false; }
+  else
+    [ -z "$left" ] || { echo "$left"; false; }
+  fi
 }

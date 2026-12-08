@@ -40,6 +40,16 @@ teardown_capture_env() {
   [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"
 }
 
+# require_symlinks: skip the test unless this account can make a real symlink. On Windows that
+# takes Developer Mode or the symlink privilege: GitHub's runners have it, most accounts do not.
+require_symlinks() {
+  local target="$TEST_TMP/.link-probe-target" probe="$TEST_TMP/.link-probe" made=1
+  : > "$target"
+  ln -s "$target" "$probe" 2>/dev/null && [ -L "$probe" ] || made=0
+  rm -f "$probe" "$target"
+  [ "$made" = 1 ] || skip "this account cannot create symlinks (on Windows, turn on Developer Mode)"
+}
+
 # make_unreadable FILE / make_readable FILE: chmod 000 does not stop a read on Windows; a deny
 # entry for this account does.
 make_unreadable() {

@@ -16,6 +16,7 @@ teardown() { teardown_capture_env; }
 @test "repo: a symlinked parent directory does not leak its target" {
   # Red if capture tests -L on the final component only: the parent is the
   # symlink, the child looks like an ordinary file, and cat reads through it.
+  require_symlinks
   mkdir -p sub && printf 'inner\n' > sub/ok.txt
   git add -A && git commit -qm sub
   rm -r sub && ln -s "$OUTSIDE" sub
@@ -28,6 +29,7 @@ teardown() { teardown_capture_env; }
 
 @test "repo: a symlinked file is withheld, not followed" {
   # Red if the symlink test is dropped: cat follows the link out of the repo.
+  require_symlinks
   ln -s "$OUTSIDE/secret.txt" leak.txt
   git add -A && git commit -qm link
 
@@ -222,6 +224,7 @@ refute_canary() {
 }
 
 @test "phase: tracked symlinks are withheld before building the diff" {
+  require_symlinks
   ln -s "$OUTSIDE/secret.txt" link.txt
   git add -A && git commit -qm link
 
@@ -234,6 +237,7 @@ refute_canary() {
 }
 
 @test "phase: a symlinked parent is withheld before building the diff" {
+  require_symlinks
   mkdir sub
   printf 'PRIVATE-PATCH-CANARY\n' > sub/ok.txt
   git add -A && git commit -qm sub
@@ -357,6 +361,7 @@ refute_canary() {
   # Red while deletions bypass containment as well as the worktree checks. The
   # rule that a symlinked parent is never read has to hold for every path, not
   # only the ones that still have a copy in the tree.
+  require_symlinks
   mkdir sub
   printf 'PRIVATE-PATCH-CANARY\n' > sub/ok.txt
   printf 'keep\n' > sub/other.txt
@@ -433,6 +438,7 @@ refute_canary() {
 }
 
 @test "plan: credential-shaped physical parents are withheld" {
+  require_symlinks
   mkdir -p "$OUTSIDE/Credentials"
   printf 'SECRET-CANARY\n' > "$OUTSIDE/Credentials/deploy.md"
   ln -s "$OUTSIDE/Credentials" "$OUTSIDE/alias"
@@ -484,10 +490,12 @@ SH
 }
 
 @test "QC T1-3: a read failure remains fatal beyond a pipe buffer of withheld records" {
+  # Many 100-character names rather than fewer long ones: under a deep temp folder a longer
+  # name passes Windows' 260-character limit, which most machines still enforce.
   python3 - <<'PY'
 from pathlib import Path
-for i in range(700):
-    Path(f'z{i:04d}' + 'x'*200).write_text('removed')
+for i in range(1500):
+    Path(f'z{i:04d}' + 'x'*95).write_text('removed')
 PY
   git add -A && git commit -qm large
   python3 - <<'PY'
@@ -593,6 +601,7 @@ SH
 
 @test "a link planted where an output file goes is refused, and its target is untouched" {
   # Fails if capture writes its bundle through whatever already sits at the artifact's path.
+  require_symlinks
   printf 'VICTIM\n' > "$TEST_TMP/victim.txt"
   ln -s "$TEST_TMP/victim.txt" "$OUT/bundle.txt"
   run bash "$CAPTURE" repo "$OUT"

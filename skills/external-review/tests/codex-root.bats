@@ -146,6 +146,7 @@ teardown() { teardown_capture_env; }
 }
 
 @test "export through a symlink into another repository is refused" {
+  require_symlinks
   mkdir "$TEST_TMP/other"
   git -C "$TEST_TMP/other" init -q
   ln -s "$TEST_TMP/other" "$TEST_TMP/alias"
@@ -172,6 +173,7 @@ teardown() { teardown_capture_env; }
 }
 
 @test "adversarial: surviving export links cannot reach an excluded source" {
+  require_symlinks
   ln -s "$REPO/skills/held" alias
   git add alias && git commit -qm alias
   run bash "$CODEX_ROOT" "$ROOT" --exclude skills/held
@@ -202,6 +204,7 @@ teardown() { teardown_capture_env; }
 }
 
 @test "recheck: explicitly excluding an omitted link still produces a usable root" {
+  require_symlinks
   ln -s "$REPO/skills/held" alias
   git add alias && git commit -qm link
   run bash "$CODEX_ROOT" "$ROOT" --exclude alias --exclude skills/held

@@ -40,9 +40,15 @@ answer clean.json; exit 0
 SH
   chmod +x "$BIN/osv-scanner"
   win_shim "$BIN/osv-scanner"
-  # Not the real osv-scanner. On Windows, git and python3 live outside /usr/bin.
+  # Not the real osv-scanner. On Windows, git and python3 live outside /usr/bin, and python3's
+  # folder can hold a real osv-scanner too (uv puts both in ~/.local/bin), so python3 is reached
+  # through a folder that holds only it.
   case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) export PATH="$BIN:$(dirname "$(command -v git)"):$(dirname "$(command -v python3)"):/usr/bin:/bin" ;;
+    MINGW*|MSYS*|CYGWIN*)
+      mkdir -p "$TEST_TMP/py"
+      printf '#!/bin/bash\nexec %q "$@"\n' "$(command -v python3)" > "$TEST_TMP/py/python3"
+      chmod +x "$TEST_TMP/py/python3"
+      export PATH="$BIN:$(dirname "$(command -v git)"):$TEST_TMP/py:/usr/bin:/bin" ;;
     *) export PATH="$BIN:/usr/bin:/bin" ;;
   esac
 }
