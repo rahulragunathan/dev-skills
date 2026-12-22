@@ -10,6 +10,13 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-22
+
+### Changed
+
+- GitHub tags each release when its pull request merges, through a workflow shared from the
+  `dev-setup` repo.
+
 ## [2.8.0] - 2026-12-05 — external-review on Windows
 
 ### Added
