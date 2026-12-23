@@ -23,7 +23,7 @@ prepared, or `[Unreleased]` where none is. An
 item dropped rather than built moves to "Decisions taken and not taken". IDs are never
 reused. Nothing here looks backward — completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-12-05 (external-review on Windows)
+**Last Updated**: 2026-12-22 (KI-178 and KI-179 filed from a security review of the whole repo)
 
 ## Status
 
@@ -50,11 +50,13 @@ Most severe first, and within a severity the most likely first. Both scales and 
 | [KI-171](KNOWN_ISSUES.md#ki-171) | Windows edge cases in the phase-workflow and project-docs helpers | Rare | High |
 | [KI-173](KNOWN_ISSUES.md#ki-173) | Edge cases in repo_manager.py's merge loop, checks and diagnostics | Rare | High |
 | [KI-177](KNOWN_ISSUES.md#ki-177) | Windows hardening gaps in external-review's scratchpad and launches | Rare | High |
+| [KI-178](KNOWN_ISSUES.md#ki-178) | A phase review sends deleted files from credential-shaped folders to the reviewers | Rare | High |
 | [KI-166](KNOWN_ISSUES.md#ki-166) | A review with one eligible reviewer still probes the other | Likely | Medium |
 | [KI-167](KNOWN_ISSUES.md#ki-167) | The documented-call tests skip Python helpers and stop at --help | Likely | Medium |
 | [KI-172](KNOWN_ISSUES.md#ki-172) | Edge cases in repo_manager.py's Azure DevOps side | Rare | Medium |
 | [KI-160](KNOWN_ISSUES.md#ki-160) | Fences and Markdown structure are parsed in several places | Rare | Medium |
 | [KI-176](KNOWN_ISSUES.md#ki-176) | Edge cases in external-review's export, capture and review loops | Rare | Medium |
+| [KI-179](KNOWN_ISSUES.md#ki-179) | A crafted line can hang the roadmap, name and dependency checks | Rare | Medium |
 | [KI-161](KNOWN_ISSUES.md#ki-161) | Doc drift in ARCHITECTURE.md and phase-workflow | Likely | Low |
 | [KI-162](KNOWN_ISSUES.md#ki-162) | Gaps in this repository's test suites | Likely | Low |
 | [KI-163](KNOWN_ISSUES.md#ki-163) | Review-record rules leave some rows ambiguous | Rare | Low |

@@ -116,6 +116,10 @@ A grouped entry: `publish-release.sh`, `mutation-restore.sh`, `verify_assertions
   for the clone, checkout and reviewer, but not `GIT_CONFIG` or `GIT_EXTERNAL_DIFF`; the reviewer
   test does not cover system config or `GIT_CONFIG_COUNT` alone. Source: gpt-6.2-sol:high,
   gemini-4-neon-high (post-gate review).
+- `record-reset.sh` writes to `docs/PHASE_RECORD.md.new` without checking what is there. If the
+  branch has a symlink by that name, the file it points to, outside the repository, is
+  overwritten. Observed on 2026-12-22 with a stand-in for a shell startup file. Write to a
+  `mktemp` file and refuse a link. Source: claude-opus-5-6 (security review).
 
 ### Steps To Reproduce
 
@@ -209,6 +213,9 @@ The two reviewers do not get the same isolation:
 - `capture.sh` withholds credential-shaped files from the Gemini bundle, but the Codex export
   carries every tracked file not passed to `--exclude`, so Codex is kept from a committed
   `.env` only by the rubric's do-not-read instruction.
+
+From reading the code, phase-workflow's `codex-review.sh` also loads the user's configuration and
+the repository's `AGENTS.md`, since it runs `codex review` in a plain clone.
 
 This holds on every OS; it was found during the Windows plan review and left out of that
 phase's scope.
@@ -654,6 +661,48 @@ through `deadline.py`.
 
 ---
 
+<a id="ki-178"></a>
+
+## KI-178 — A phase review sends deleted files from credential-shaped folders to the reviewers
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [capture.sh](../skills/external-review/capture.sh) — `if [ "$?" = 1 ]; then allowed=0; fi`
+
+### What Happens
+
+`capture.sh` withholds a file when its name, or a folder above it, looks like a credential. For a
+deleted file it checks only the file's own name. So the old content of `prod.env/settings` goes
+into the bundle once the branch deletes it. The same file is withheld when it is modified. The
+printed count of withheld files does not include it.
+
+### Steps To Reproduce
+
+Run on 2026-12-22 with made-up values:
+
+1. On `main`, commit `prod.env/settings`, `certs.pem/server` and `prod.env/other`.
+2. On a branch, delete the first two and change the third.
+3. Run `capture.sh phase <scratchpad> main`.
+4. Observed: `bundle.txt` holds the full text of both deleted files. Only `prod.env/other` is
+   withheld.
+
+### Example Scenario
+
+You notice real values in a tracked `prod.env/` folder and delete it on a branch. The phase review
+of that branch sends the values to a third party.
+
+### Notes For A Fix
+
+Run `credential_shaped` on the path in the deletion branch too, and report the file as withheld.
+Correct the comment above `credential_shaped`, which says a folder excludes everything under it.
+[KI-175](#ki-175) covers what the Codex export carries.
+
+**Source:** claude-opus-5-6 — security review of the whole repo, 2026-12-22.
+
+---
+
 <a id="ki-166"></a>
 
 ## KI-166 — A review with one eligible reviewer still probes the other
@@ -907,6 +956,51 @@ line counts them as material the reviewers never saw.
 Treat an empty file as text, then take the other items one at a time; most fail closed.
 
 **Source:** /code-review high, and the real review run — phase review, external-review on Windows 2026-12-05.
+
+---
+
+<a id="ki-179"></a>
+
+## KI-179 — A crafted line can hang the roadmap, name and dependency checks
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [roadmap.py](../skills/project-docs/roadmap.py) — `WHERE_AT = re.compile(`
+
+### What Happens
+
+Some regular expressions take far too long on an odd line. Nothing is read or changed; the check just
+never ends.
+
+- `roadmap.py`: `WHERE_AT` doubles its time with each repeat of `**a:**·` on a line. GitHub's code
+  scanning alert for this file (`py/redos`) is correct.
+- `name_check.py`: `HEADING` and `IGNORE` slow down sharply on a line with thousands of spaces.
+- `dependency-scan.py`: the `pyproject.toml` patterns do the same on a very long run of blank lines.
+
+### Steps To Reproduce
+
+Run on 2026-12-22 with Python 3.15:
+
+1. Time `WHERE_AT` on a line of 24 repeats of `**a:**·`. Observed: 0.9 seconds, and four times as
+   long for every two more.
+2. Run `roadmap.py check` on an entry with a 280-character line of the same shape. Observed: still
+   running after 30 seconds.
+3. Time `HEADING` on 4,000 spaces, and the `pyproject.toml` patterns on 100,000 blank lines.
+   Observed: over 5 seconds each.
+
+### Example Scenario
+
+You run the check in a repository someone else wrote, and the phase stops there with no message.
+
+### Notes For A Fix
+
+Rewrite `WHERE_AT` so that no text can match in two ways, for example by splitting the line on `·`
+first. Read the others the same way. Test each with a long line and a time limit. The code
+scanning alert closes itself when the pattern is gone.
+
+**Source:** claude-opus-5-6 — security review of the whole repo, 2026-12-22.
 
 ---
 

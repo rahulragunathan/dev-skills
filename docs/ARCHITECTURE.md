@@ -75,7 +75,8 @@ names and values for both, so the step scripts compare them the same way on eith
 
 The reviewers are also the one place this repository sends its own source to a third party.
 The bundle procedure in `external-review` excludes credential-shaped files, skips symlinks
-before reading them, and disables diff conversion filters, in every mode. The Codex export
+before reading them, and disables diff conversion filters, in every mode. One gap is known: a
+deleted file inside a credential-shaped folder is sent (KI-178). The Codex export
 carries every tracked file not excluded by name, so a committed credential reaches Codex
 (KI-175).
 

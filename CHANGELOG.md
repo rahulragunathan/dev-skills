@@ -10,6 +10,15 @@ here — the plugin manifest's version is the only record of them.
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-22
+
+### Changed
+
+- KI-178 and KI-179 filed from a security review of the whole repo: a phase review can send deleted
+  files from credential-shaped folders to the reviewers, and a crafted line can hang three
+  checks. KI-148 and KI-175 each gain a detail.
+- ARCHITECTURE names the gap in the credential screen.
+
 ## [2.8.1] - 2026-12-22
 
 ### Changed
